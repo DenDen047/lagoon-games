@@ -29,6 +29,7 @@ const Snd = (() => {
     pistol: (v) => { nz(0.7 * v, 0.16, 'lowpass', 5200, 300); tone(0.4 * v, 0.09, 'square', 190, 50); },
     shotgun: (v) => { nz(1.1 * v, 0.34, 'lowpass', 3800, 160); tone(0.7 * v, 0.18, 'sine', 130, 35); },
     smg: (v) => { nz(0.5 * v, 0.09, 'lowpass', 6000, 600); tone(0.25 * v, 0.05, 'square', 240, 80); },
+    ray: (v) => { tone(0.3 * v, 0.16, 'sawtooth', 1700, 240); tone(0.2 * v, 0.12, 'sine', 2600, 700); }, magic: (v) => { [392, 523, 659, 988].forEach((f, i) => tone(0.14 * v, 0.4, 'sine', f, f * 1.5, ac.currentTime + i * 0.05)); nz(0.2 * v, 0.4, 'bandpass', 700, 3400); }, ufo: (v) => { for (let i = 0; i < 6; i++) tone(0.16 * v, 0.2, 'sine', i % 2 ? 880 : 520, i % 2 ? 520 : 880, ac.currentTime + i * 0.17); },
     swing: (v) => nz(0.25 * v, 0.14, 'bandpass', 900, 2600),
     thud: (v) => { tone(0.6 * v, 0.12, 'sine', 130, 45); nz(0.2 * v, 0.07, 'lowpass', 900, 200); },
     splat: (v) => { nz(0.65 * v, 0.2, 'lowpass', 1500, 170); nz(0.3 * v, 0.1, 'bandpass', 500, 1500); tone(0.4 * v, 0.14, 'sine', 95, 40); },

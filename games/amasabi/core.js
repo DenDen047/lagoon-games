@@ -25,7 +25,7 @@ const G = {
   money: 300, story: 0, heat: 0, heatPts: 0, unseen: 0, arrest: 0,
   stats: { kills: 0, cars: 0, dist: 0, deaths: 0, arrests: 0, jobs: 0 },
   mission: null, deadT: 0,
-  sta: 100, focus: 100, ts: 1, slow: false, aimed: 0, defy: 0, lastSeen: null, room: null, out: null, act: null, fish: null, car: null, hold: [], crew: [], job: 'none', skins: {}, way: null, surrender: false, jail: null, esc: null, record: 0, since: 0, baseT: 0,
+  sta: 100, focus: 100, ts: 1, slow: false, aimed: 0, defy: 0, lastSeen: null, room: null, out: null, act: null, fish: null, car: null, hold: [], crew: [], job: 'none', skins: {}, way: null, surrender: false, odd: { baby: false, friend: false, book: false, magic: false }, mp: 100, movie: null, ufo: null, abd: [], bolts: [], jail: null, esc: null, record: 0, since: 0, baseT: 0,
 };
 
 const Input = {
@@ -53,7 +53,7 @@ const SAVE_KEY = 'amasabi-save-v1';
 function saveGame() {
   const p = G.player;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: G.money, story: G.story, stats: G.stats, ammo: p.ammo, owned: p.owned, armor: p.armor, record: G.record, since: G.since, bag: p.bag, car: G.car, job: G.job, crew: Crew.pack(), sky: Sky.save(), me: Look.me }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: G.money, story: G.story, stats: G.stats, ammo: p.ammo, owned: p.owned, armor: p.armor, record: G.record, since: G.since, bag: p.bag, car: G.car, job: G.job, crew: Crew.pack(), sky: Sky.save(), me: Look.me, odd: G.odd }));
   } catch (e) { return false; }
   return true;
 }

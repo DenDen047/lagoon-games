@@ -74,7 +74,7 @@ const Missions = {
     if (s.t === 'drops') return s.at[s.k]; if (s.t === 'chase') return s.c.vip ? s.c : s.v; if (s.t === 'pickup') return s.at; return null;
   },
   text() {
-    if (G.jail) return null; if (G.room) return { a: G.room.poi.name, b: G.hold.length ? `手に ${G.hold.length} 点　${yen(total())}` : G.room.type === 'house' ? '見つからないように盗む' : '棚から取って、店員に渡す' }; const M = G.mission; if (!M) { if (G.way) return { a: '行き先', b: G.way.name }; const j = Jobs.text(); if (j) return j; const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
+    if (G.jail) return null; if (G.room) return { a: G.room.poi.name, b: G.room.type === 'apart' ? (G.odd.baby ? '子供を抱いて外へ出る' : G.odd.friend ? '押し入れを探せる' : '押し入れから宇宙人の子供を探す') : G.room.type === 'ruin' ? (G.odd.magic ? '魔法陣で魔力が満ちる' : G.odd.book ? '奥の魔法陣で本を読む' : '本棚から魔法の本を探す') : G.hold.length ? `手に ${G.hold.length} 点　${yen(total())}` : G.room.type === 'house' ? '見つからないように盗む' : '棚から取って、店員に渡す' }; const M = G.mission; if (!M) { if (G.way) return { a: '行き先', b: G.way.name }; const j = Jobs.text(); if (j) return j; const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
     const s = M.steps[M.i]; if (!s) return null; let b = s.text;
     if (s.t === 'kill') b += `　残り ${s.left.filter((q) => !q.dead).length}`; if (s.t === 'drops') b += `　${s.k}/${s.at.length}　残り ${Math.ceil(s.left)} 秒`; if (s.t === 'deliver' && G.player.car !== M.car) b = 'さっきの車に戻る';
     return { a: M.def.name, b, hot: s.t === 'drops' && s.left < 20 };

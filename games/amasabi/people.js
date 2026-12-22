@@ -8,8 +8,10 @@ const WEAPONS = {
   smg: { name: '短機関銃', dmg: 19, rate: 0.075, spread: 0.085, n: 1, spd: 1100, len: 0.5, snd: 'smg', price: 1400, pack: 90, ammoPrice: 120, kick: 1.6, auto: true },
   rifle: { name: '自動小銃', dmg: 34, rate: 0.11, spread: 0.045, n: 1, spd: 1300, len: 0.6, snd: 'smg', price: 2600, pack: 60, ammoPrice: 160, kick: 2.4, auto: true },
   molotov: { name: '火炎瓶', dmg: 0, rate: 0.9, thrown: true, snd: 'swing', price: 250, pack: 3, ammoPrice: 150 },
+  ray: { name: '宇宙人の銃', dmg: 60, rate: 0.17, spread: 0.012, n: 1, spd: 1400, len: 0.6, snd: 'ray', kick: 1.2, ray: true },
+  mfire: { name: '魔法 火球', magic: 22, spell: 'fire', rate: 0.6, c: '#ff8a2a' }, mbolt: { name: '魔法 雷', magic: 28, spell: 'bolt', rate: 0.7, c: '#9ac8ff' }, mice: { name: '魔法 氷', magic: 24, spell: 'ice', rate: 0.7, c: '#bfeaff' },
 };
-const WORDER = ['fist', 'cleaver', 'pistol', 'shotgun', 'smg', 'rifle', 'molotov'];
+const WORDER = ['fist', 'cleaver', 'pistol', 'shotgun', 'smg', 'rifle', 'molotov', 'ray', 'mfire', 'mbolt', 'mice'];
 const SKINS = ['#e6bd98', '#d5a279', '#b98158', '#8d5d3d', '#f0cdb0'], HAIRS = ['#15130f', '#2b1d14', '#4a3222', '#7d7a75', '#a8743a', '#5e2032'];
 const TOPS = ['#5d7488', '#8c4a45', '#4f7056', '#b7a98d', '#6b5a7e', '#c17f3b', '#37464f', '#a7b4bb', '#7a2f4a'];
 
@@ -22,7 +24,8 @@ function makePed(kind, x, y, o = {}) {
   if (kind === 'gang') Object.assign(look, { top: '#1f8a83', pants: '#23262b' });
   if (kind === 'boss') Object.assign(look, { top: '#e8e2d3', pants: '#e8e2d3', hair: '#0f0f12' });
   if (kind === 'player') Object.assign(look, { top: '#23262d', pants: '#20242b', skin: '#e6bd98', hair: '#17141a' });
-  const hp = { civ: 45, cop: 80, swat: 160, army: 130, gang: 75, boss: 900, player: 100 }[kind];
+  if (kind === 'zomb') Object.assign(look, { skin: '#8fa876', hair: '#2c3324', top: pick(['#56604e', '#4a4f58', '#6a5548', '#5b4a5e']) });
+  const hp = { civ: 45, cop: 80, swat: 160, army: 130, gang: 75, boss: 900, player: 100, zomb: 110 }[kind];
   const p = Object.assign({ kind, x, y, a: rand(0, TAU), hp, maxHp: hp, look, miss: {}, st: 'walk', ph: rand(0, 9), sp: 0, cd: rand(0.3, 1), wound: 0, blood: 0, seed: irand(1, 999), stT: 0, foot: 0, vx: 0, vy: 0, scale: kind === 'boss' ? 1.3 : 1 }, o);
   if (!p.weapon) p.weapon = { cop: 'pistol', swat: 'smg', army: 'rifle', gang: chance(0.25) ? 'cleaver' : chance(0.3) ? 'smg' : 'pistol', boss: 'shotgun' }[kind] || 'fist';
   return p;
@@ -73,12 +76,13 @@ function hurtPed(p, dmg, o) {
     if (p.armor > 0 && o.type !== 'fire') { const a = Math.min(p.armor, dmg * 0.7); p.armor -= a; dmg -= a; }
     G.hurt = Math.min(1, G.hurt + dmg / 45); G.shake = Math.max(G.shake, 3);
   }
+  if (p.kind === 'zomb') dmg *= o.type === 'fire' ? 3 : o.type === 'boom' || o.type === 'ray' ? 1.4 : 0.6;   // ゾンビは火に弱い
   if (p.ally && p.armor > 0 && o.type !== 'fire') { const a = Math.min(p.armor, dmg * 0.7); p.armor -= a; dmg -= a; }
   p.hp -= dmg; p.asleep = false; const loud = LOUD.has(o.type);
   const ang = o.ang === undefined ? rand(0, TAU) : o.ang;
   if (o.type !== 'fire') { spray(p.x, p.y, ang, o.type === 'fist' ? 4 : clamp(dmg * 0.4, 5, 24)); Snd.play(o.type === 'fist' ? 'thud' : 'splat', p.x, p.y); p.vx += Math.cos(ang) * dmg * 1.4; p.vy += Math.sin(ang) * dmg * 1.4; }
-  if (o.by && o.by !== G.player && p !== G.player && !p.wanted && (p.kind === 'civ' || isLaw(p))) Crims.guilty(o.by, p.hp <= 0);
-  if (o.by === G.player && !p.wanted && !p.ally) {
+  if (o.by && o.by !== G.player && p !== G.player && !p.wanted && o.by.kind !== 'zomb' && (p.kind === 'civ' || isLaw(p))) Crims.guilty(o.by, p.hp <= 0);
+  if (o.by === G.player && !p.wanted && !p.ally && p.kind !== 'zomb') {
     if (p.kind === 'gang' || p.kind === 'boss') alertGang(p, loud); else if (p.kind === 'army') { angerArmy(p, loud); if (p.hp > 0 || loud) addHeat(0.6); } else { crime(p.x, p.y, p.kind === 'civ' ? 0.5 : 1, loud); if (isLaw(p) && p.hp > 0) { p.spotT = 3; addHeat(1); } }
     if (p.kind === 'civ') { scare(p.x, p.y, 260, !loud); if (p.hp > 0) { p.st = 'flee'; p.stT = 8; p.fx = G.player.x; p.fy = G.player.y; } }
   }
@@ -95,7 +99,8 @@ function killPed(p, ang, dmg, o) {
   else if (o.type === 'pellet') { if (dmg > 30 || o.close) { chance(0.35) ? cut('head', 'head') : cut(pick(['armL', 'armR']), 'arm'); for (let i = 0; i < 4; i++) gib(p.x, p.y, 'meat', ang, 200, p.look); } }
   else if (o.type === 'bullet' && chance(0.16)) { if (G.gore) { p.miss.head = true; for (let i = 0; i < 4; i++) gib(p.x, p.y, 'meat', ang, 160, p.look); spray(p.x, p.y, ang, 20, 0.5, 230); } }
   else if (o.type === 'car') { if (dmg > 130) gone = chance(0.55); if (!gone && dmg > 70) cut(pick(['armL', 'armR', 'head']), 'arm'); }
-  if (gone && G.gore) { gibAll(p, ang, o.type === 'boom' ? 340 : 240); p.gone = true; }
+  if (o.type === 'ray') { puff(p.x, p.y, 14, '#8dffb0', 70); scorch(p.x, p.y, 13); p.gone = true; }
+  else if (gone && G.gore) { gibAll(p, ang, o.type === 'boom' ? 340 : 240); p.gone = true; }
   else { spray(p.x, p.y, ang, 14); if (G.gore && !p.burn && !isWater(p.x, p.y)) G.pools.push({ x: p.x - Math.cos(ang) * 4, y: p.y - Math.sin(ang) * 4, r: 2, max: rand(14, 24), s: rand(0, 99) }); }
   if (p.burn) p.char = true;
   if (p === G.player) { playerDown('dead'); return; }
@@ -112,7 +117,7 @@ function alertGang(p, loud = true) { for (const q of G.peds) if ((q.kind === 'ga
 /* ---------- 攻撃 ---------- */
 function fire(p, aim, from) {
   const w = WEAPONS[p.weapon]; if (p.cd > 0) return false;
-  const isP = p === G.player;
+  const isP = p === G.player; if (w.magic) return isP ? Occult.cast(p, aim, w) : false;
   if (isP && w.pack) { if ((p.ammo[p.weapon] || 0) <= 0) { Snd.play('click'); p.cd = 0.3; if (!w.thrown) UI.toast('弾切れ'); return false; } p.ammo[p.weapon]--; }
   p.cd = w.rate * (isP ? 1 : p.ally ? 2 : p.kind === 'boss' ? 1.3 : w.auto ? 1.6 : 3.2); p.atk = 0.18; Snd.play(w.snd, p.x, p.y);
   const sx = from ? from.x : p.x, sy = from ? from.y : p.y;
@@ -135,14 +140,14 @@ function fire(p, aim, from) {
   }
   for (let i = 0; i < w.n; i++) {
     const err = w.spread * (isP ? (G.slow ? 0.35 : 1) : 2.1), a = aim + rand(-err, err), v = w.spd * rand(0.92, 1.06);
-    G.bullets.push({ t: 'b', x: sx + Math.cos(aim) * 13, y: sy + Math.sin(aim) * 13, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: w.len, max: w.len, dmg: w.dmg * (isP ? 1 : p.ally ? 0.6 : 0.36), by: p, skip: p.car || null, pel: w.n > 1 });
+    G.bullets.push({ t: 'b', x: sx + Math.cos(aim) * 13, y: sy + Math.sin(aim) * 13, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: w.len, max: w.len, dmg: w.dmg * (isP ? 1 : p.ally ? 0.6 : 0.36), by: p, skip: p.car || null, pel: w.n > 1, ray: w.ray });
   }
-  G.parts.push({ t: 'flash', x: sx + Math.cos(aim) * 17, y: sy + Math.sin(aim) * 17, z: 0, vx: 0, vy: 0, a: aim, r: w.n > 1 ? 15 : 10, life: 0.05, c: '#ffe2a0' });
-  const ca = aim + 1.9; G.parts.push({ t: 'shell', x: sx, y: sy, z: 0, vx: Math.cos(ca) * 50, vy: Math.sin(ca) * 50, r: 1, life: 1.2, c: '#d9a441' });
+  G.parts.push({ t: 'flash', x: sx + Math.cos(aim) * 17, y: sy + Math.sin(aim) * 17, z: 0, vx: 0, vy: 0, a: aim, r: w.n > 1 ? 15 : 10, life: 0.05, c: w.ray ? '#a0ffc0' : '#ffe2a0' });
+  const ca = aim + 1.9; if (!w.ray) G.parts.push({ t: 'shell', x: sx, y: sy, z: 0, vx: Math.cos(ca) * 50, vy: Math.sin(ca) * 50, r: 1, life: 1.2, c: '#d9a441' });
   if (isP) { G.shake = Math.max(G.shake, w.kick); scare(p.x, p.y, 330); noise(p.x, p.y, 380); if (!p.noiseT || G.t > p.noiseT) { p.noiseT = G.t + 2; crime(p.x, p.y, 0.35, true); } }
   return true;
 }
-const friendly = (a, b) => { if (!a) return false; if (a === G.player || a.ally) return !!b.ally || (a.ally && (b === G.player || (b.kind === 'civ' && !b.crook))); if (b.ally) return false; if (a.wanted || b.wanted) return !!(a.wanted && b.wanted); return sameSide(a, b); };
+const friendly = (a, b) => { if (!a) return false; if ((a.kind === 'zomb') !== (b.kind === 'zomb')) return false; if (a === G.player || a.ally) return !!b.ally || (a.ally && (b === G.player || (b.kind === 'civ' && !b.crook))); if (b.ally) return false; if (a.wanted || b.wanted) return !!(a.wanted && b.wanted); return sameSide(a, b); };
 const sameSide = (a, b) => a !== G.player && b !== G.player && ((a.kind === 'gang' || a.kind === 'boss') === (b.kind === 'gang' || b.kind === 'boss'));
 function updateBullets(dt) {
   for (const b of G.bullets) {
@@ -152,6 +157,7 @@ function updateBullets(dt) {
       for (let k = 0; k < n && b.life > 0; k++) { b.x += b.vx * dt / n; b.y += b.vy * dt / n; if (solidAt(b.x, b.y, 16) || G.cars.some((c) => c !== b.skip && !c.gone && hyp(c.x - b.x, c.y - b.y) < c.T.w * 0.7) || G.peds.some((p) => !p.dead && !p.car && p !== b.by && hyp(p.x - b.x, p.y - b.y) < 10)) b.life = 0; }
       if (b.life <= 0) explode(b.x, b.y, b.by); continue;
     }
+    if (b.t === 'fball') { Occult.fball(b, dt); continue; }
     if (b.t === 'molotov') {
       b.x += b.vx * dt; b.y += b.vy * dt; if (solidAt(b.x, b.y, 30)) { b.x -= b.vx * dt * 2; b.y -= b.vy * dt * 2; b.life = 0; }
       if (b.life <= 0) { Snd.play('glass', b.x, b.y); for (let i = 0; i < 9; i++) G.fires.push({ x: b.x + rand(-34, 34), y: b.y + rand(-34, 34), r: rand(14, 24), life: rand(5, 8), by: b.by }); scare(b.x, b.y, 300); }
@@ -165,7 +171,7 @@ function updateBullets(dt) {
       if (b.life <= 0) break;
       for (const p of G.peds) {
         if (p.dead || p === b.by || (p === G.player && p.car) || friendly(b.by, p) || hyp(p.x - b.x, p.y - b.y) > 9 * p.scale) continue;
-        const a = Math.atan2(b.vy, b.vx); hurtPed(p, b.dmg, { type: b.pel ? 'pellet' : 'bullet', ang: a, by: b.by, close: distTo(p, b.by) < 90 });
+        const a = Math.atan2(b.vy, b.vx); hurtPed(p, b.dmg, { type: b.ray ? 'ray' : b.pel ? 'pellet' : 'bullet', ang: a, by: b.by, close: distTo(p, b.by) < 90 });
         if (chance(0.35) && G.gore) bloodStreak(p.x + Math.cos(a) * 8, p.y + Math.sin(a) * 8, p.x + Math.cos(a) * rand(18, 40), p.y + Math.sin(a) * rand(18, 40), rand(1, 2.4));
         b.life = 0; break;
       }
@@ -174,7 +180,7 @@ function updateBullets(dt) {
   G.bullets = G.bullets.filter((b) => b.life > 0);
   for (const f of G.fires) {
     f.life -= dt; if (chance(dt * 9)) G.parts.push({ t: 'fire', x: f.x + rand(-f.r, f.r) * 0.6, y: f.y + rand(-f.r, f.r) * 0.6, z: 0, vx: rand(-8, 8), vy: rand(-26, -8), r: rand(5, 11), life: rand(0.3, 0.7), max: 0.7 });
-    for (const p of G.peds) if (!p.dead && !(p === G.player && p.car) && hyp(p.x - f.x, p.y - f.y) < f.r) { if (p === G.player) hurtPed(p, 16 * dt, { type: 'fire', by: f.by }); else if (!p.burn) { p.burn = f.by || true; p.st = 'burn'; Snd.play('scream', p.x, p.y); if (f.by === G.player) crime(p.x, p.y, 0.7); } }
+    for (const p of G.peds) if (!p.dead && !(p === G.player && p.car) && hyp(p.x - f.x, p.y - f.y) < f.r) { if (p === G.player) hurtPed(p, 16 * dt, { type: 'fire', by: f.by }); else if (!p.burn) { p.burn = f.by || true; p.st = 'burn'; Snd.play('scream', p.x, p.y); if (f.by === G.player && p.kind !== 'zomb') crime(p.x, p.y, 0.7); } }
     for (const c of G.cars) if (!c.dead && hyp(c.x - f.x, c.y - f.y) < f.r + 14) hurtCar(c, 11 * dt, f.by);
   }
   G.fires = G.fires.filter((f) => f.life > 0);
@@ -233,6 +239,8 @@ function updatePed(p, dt) {
   p.cd -= dt; p.atk = Math.max(0, (p.atk || 0) - dt); p.swing = Math.max(0, (p.swing || 0) - dt);
   const pl = G.player, d = distTo(p, pl);
   if (p.report) { p.report.t -= dt; if (p.report.t <= 0) { addHeat(p.report.sev); p.report = null; } }
+  if (p.ice > 0) { p.ice -= dt; movePed(p, 0, 0, 0, dt); if (p.burn) p.ice = 0; return; }
+  if (p.kind === 'zomb') { Occult.zomb(p, dt); return; }
   if (p.burn) { p.stT -= dt; if (p.stT <= 0) { p.stT = rand(0.3, 0.8); p.dir = rand(0, TAU); } p.a = p.dir; movePed(p, Math.cos(p.dir), Math.sin(p.dir), 125, dt); if (chance(dt * 14)) G.parts.push({ t: 'fire', x: p.x, y: p.y, z: 6, vx: rand(-12, 12), vy: rand(-30, -8), r: rand(4, 9), life: 0.5, max: 0.5 }); hurtPed(p, 20 * dt, { type: 'fire', by: p.burn }); return; }
   if (p.cuffed) { Crims.held(p, dt); return; }
   if (p.patient) { movePed(p, 0, 0, 0, dt); return; }

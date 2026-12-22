@@ -63,7 +63,7 @@ const Phone = {
   update() { for (const q of G.peds) if (q.help && G.t > q.help && !q.dead) { q.help = 0; q.patient = false; q.hp = q.maxHp; q.wound = 0; q.st = 'walk'; q.wn = undefined; UI.toast('救急隊の手当てで助かった'); } },
 };
 /* 地図で行き先を決める */
-const HINT = { police: '警官になれる。自首もできる', work: 'タクシー運転手・救急隊員・漁師・農家になれる', gun: '武器と弾と防弾着', mart: '食べ物・薬・解錠具', food: '食べ物。魚も買い取る', pawn: '盗品と貴重品を買い取る', dealer: '車を買う', garage: '車の修理', scrap: '車を売る', bath: '血と手配を落とす', clinic: '手当て', depot: '運ぶ仕事', farm: '収穫の仕事', fish: '釣り', house: '忍び込める', home: '休む・着替える・工房', tea: '梶のいる茶屋' };
+const HINT = { apart: '宇宙人の子供が隠れているらしい', ruin: '魔法陣とゾンビ。火炎瓶があると楽', police: '警官になれる。自首もできる', work: 'タクシー運転手・救急隊員・漁師・農家になれる', gun: '武器と弾と防弾着', mart: '食べ物・薬・解錠具', food: '食べ物。魚も買い取る', pawn: '盗品と貴重品を買い取る', dealer: '車を買う', garage: '車の修理', scrap: '車を売る', bath: '血と手配を落とす', clinic: '手当て', depot: '運ぶ仕事', farm: '収穫の仕事', fish: '釣り', house: '忍び込める', home: '休む・着替える・工房', tea: '梶のいる茶屋' };
 const Way = {
   menu() { const p = G.room ? G.out : G.player.car || G.player, seen = new Set(), L = World.pois.filter((q) => HINT[q.id]).sort((a, b) => distTo(a, p) - distTo(b, p)).filter((q) => !seen.has(q.id) && seen.add(q.id)); L.sort((a, b) => (b.id === 'police') - (a.id === 'police') || (b.id === 'work') - (a.id === 'work')); UI.open('行き先を選ぶ', (b) => { UI.p(b, 'いちばん近い場所へ矢印を出す。地図を押して好きな場所を選ぶこともできる。'); if (G.way) UI.item(b, '行き先を消す', null, '', () => { G.way = null; UI.close(); }); for (const q of L) UI.item(b, `${q.icon}　${q.name}`, `${Math.round(distTo(q, p) / 12)} m`, HINT[q.id], () => this.set(q, q.name)); UI.item(b, '戻る', null, '', () => UI.pause()); }); },
   set(q, name) { G.way = { x: q.x, y: q.y, name }; UI.close(); UI.toast(`水色の矢印が「${name}」を指す`, 3500); },

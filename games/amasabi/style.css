@@ -75,3 +75,4 @@ body.touch #arrestBox { position: fixed; left: 50%; top: 150px; transform: trans
 #prompt { pointer-events: auto; } .pr { background: none; border: 0; padding: 4px 8px; font-weight: 700; white-space: nowrap; } body.touch .pr { min-height: 40px; }
 .mk { display: flex; gap: 18px; margin-bottom: 12px; } .mkv { flex: none; width: 190px; display: grid; gap: 8px; align-content: start; } .mkv canvas { width: 100%; background: #39424f; border-radius: 4px; } .mkv canvas + canvas { width: 96px; justify-self: center; } .mko { flex: 1; } .mko b { display: block; font-size: 14px; margin-bottom: 5px; }
 @media (max-width: 560px) { .mk { display: block; } .mkv { width: auto; grid-template-columns: 130px 80px; justify-content: center; align-items: end; margin-bottom: 10px; } .mkv canvas + canvas { width: 80px; } }
+body.movie #hud, body.movie #toasts { visibility: hidden; } body.movie #talk { background: rgba(9, 11, 18, .72); }

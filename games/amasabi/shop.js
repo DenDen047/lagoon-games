@@ -5,6 +5,7 @@ const ITEMS = {
   med: { n: '救急箱', p: 160, c: '#e8ecee', hp: 100 }, pick: { n: '解錠具', p: 220, c: '#9fb0bd', tool: '車の鍵を、窓を割らずに開けられる' },
   radio: { n: 'ラジオ', p: 120, c: '#b8402f', val: 1 }, silver: { n: '銀の食器', p: 180, c: '#cdd5da', val: 1 }, game: { n: '携帯ゲーム機', p: 220, c: '#5a7fc2', val: 1 }, camera: { n: 'カメラ', p: 300, c: '#2b2f36', val: 1 }, vase: { n: '古い壺', p: 380, c: '#3f7f8a', val: 1 }, watch: { n: '腕時計', p: 480, c: '#d9b45a', val: 1 }, ring: { n: '指輪', p: 700, c: '#e8dff5', val: 1 },
   aji: { n: 'アジ', p: 60, c: '#8fb3c4', fish: 1 }, saba: { n: 'サバ', p: 90, c: '#4f7f9a', fish: 1 }, suzuki: { n: 'スズキ', p: 160, c: '#b9c4c9', fish: 1 }, tako: { n: 'タコ', p: 200, c: '#b5483f', fish: 1 }, tai: { n: 'タイ', p: 320, c: '#e0776a', fish: 1 }, boot: { n: '片方の長靴', p: 4, c: '#4a4f3a', fish: 1 },
+  bottle: { n: '空き瓶', p: 15, c: '#4c8f58', tool: '火炎瓶の材料' }, rag: { n: '布きれ', p: 15, c: '#ece6d6', tool: '火炎瓶の材料' }, fuel: { n: 'ガソリン', p: 60, c: '#d8482f', tool: '火炎瓶の材料。止まっている車からも抜ける' },
   armor: { n: '防弾着', p: 400, c: '#3b4148' },
 };
 /* 'w:pistol' は武器、'a:pistol' は弾 */
@@ -12,7 +13,7 @@ function itemOf(id) { if (ITEMS[id]) return ITEMS[id]; const w = WEAPONS[id.slic
 const STOCK = {
   gun: ['w:cleaver', 'w:pistol', 'w:shotgun', 'w:smg', 'w:rifle', 'a:pistol', 'a:pistol', 'a:shotgun', 'a:smg', 'a:rifle', 'w:molotov', 'armor', 'armor', 'pick', 'med'],
   food: ['onigiri', 'onigiri', 'onigiri', 'bento', 'bento', 'tea', 'tea', 'tea', 'bread', 'bread', 'onigiri', 'onigiri', 'bento', 'tea', 'med'],
-  mart: ['onigiri', 'bread', 'bread', 'bento', 'onigiri', 'coffee', 'coffee', 'tea', 'med', 'med', 'radio', 'game', 'pick', 'radio', 'coffee'],
+  mart: ['onigiri', 'bread', 'bottle', 'bento', 'rag', 'coffee', 'fuel', 'tea', 'med', 'med', 'radio', 'game', 'pick', 'bottle', 'rag'],
   pawn: ['radio', 'camera', 'watch', 'silver', 'vase', 'game', 'ring', 'camera', 'watch', 'pick', 'silver', 'radio', 'vase', 'game', 'pick'],
 };
 const total = () => G.hold.reduce((s, id) => s + itemOf(id).p, 0);
@@ -48,7 +49,7 @@ const Shop = {
     G.out = { x: p.x, y: p.y, peds: G.peds.filter((k) => k !== p && !k.ally), cars: G.cars, pickups: G.pickups, fires: G.fires, gibs: G.gibs, pools: G.pools };
     G.peds = [p]; G.cars = []; G.pickups = []; G.fires = []; G.gibs = []; G.pools = []; G.bullets = []; G.parts = []; G.hold = []; G.room = room; G.aimed = G.defy = 0;
     p.x = R.door.x; p.y = R.door.y - 14; G.cam.x = R.x + R.w / 2; G.cam.y = R.y + R.h / 2;
-    if (q.id === 'house') {
+    if (R.odd) Occult.fill(room, q); else if (q.id === 'house') {
       const L = Object.keys(ITEMS).filter((k) => ITEMS[k].val); room.slots = R.slots.map((s) => ({ ...s, id: chance(0.25) ? 'cash' : pick(L) }));
       const a = chance(0.55), at = a ? R.bed : R.path[0], k = spawnPed('civ', at.x, at.y, { resident: true, keep: true, asleep: a, st: 'post', ri: 0 }); delete k.look.umb; room.host = k;
     } else {
@@ -63,6 +64,7 @@ const Shop = {
     p.x = o.x; p.y = o.y; G.cam.x = p.x; G.cam.y = p.y; G.room = null; G.out = null; G.act = null; G.hold = [];
   },
   leave() {
+    if (G.room.R.odd) { Occult.leave(G.room); return; }
     const p = G.player, r = G.room, k = r.host, held = G.hold, q = r.poi, up = k && !k.dead && !k.gone; let heat = 0;
     for (const w of G.peds) if (w.report && !w.dead) heat = Math.max(heat, w.report.sev, 1);
     if (held.length) { held.forEach((id) => this.give(id)); if (up && canSee(k, p, 460)) { heat = Math.max(heat, 1); UI.toast('店員「泥棒！　誰か警察を！」', 3500); } else UI.toast('気づかれずに持ち出した', 3000); }
@@ -79,6 +81,7 @@ const Shop = {
   acts(p) {
     const L = [], r = G.room;
     if (G.fish) return L;
+    if (r && r.R.odd) return Occult.acts(p, r);
     if (r) {
       let s = null, m = 30; for (const q of r.slots) { const d = distTo(p, q); if (q.id && d < m) { m = d; s = q; } }
       const k = r.host, atC = r.R.counter && distTo(p, r.R.counter) < 34;
@@ -92,7 +95,7 @@ const Shop = {
     if (p.car || p.train) return L;
     const v = World.vends.find((q) => distTo(p, q) < 27); if (v) L.push(['E', '自動販売機', () => this.vend(v)]);
     let t = null, m = 27; for (const q of G.peds) if (q !== p && q.kind === 'civ' && !q.ally && !q.robbed && !q.crook && canTalk(q) && distTo(p, q) < m && !canSee(q, p, 90)) { m = distTo(p, q); t = q; }
-    if (t) L.push(['G', '財布をする', () => this.pocket(t)]);
+    if (t) L.push(['G', '財布をする', () => this.pocket(t)]); else { const f = Occult.siphon(p); if (f) L.push(f); }
     return L;
   },
   grab(s) {
@@ -185,7 +188,8 @@ const Shop = {
   bagMenu() {
     const p = G.player;
     UI.open('持ち物', (b) => {
-      const L = Object.keys(p.bag).filter((k) => ITEMS[k]); if (!L.length) UI.p(b, '何も持っていない。店で買うか、盗むか、釣るか。');
+      const L = Object.keys(p.bag).filter((k) => ITEMS[k]); if (!L.length) UI.p(b, '何も持っていない。店で買うか、盗むか、釣るか。'); Occult.craft(b, () => this.bagMenu());
+      const own = WORDER.filter((k) => p.owned[k] && k !== p.weapon && (!WEAPONS[k].pack || p.ammo[k] > 0)); if (own.length) UI.item(b, '武器を持ち替える', WEAPONS[p.weapon].name, '', () => UI.open('武器を持ち替える', (c) => { for (const k of own) UI.item(c, WEAPONS[k].name, WEAPONS[k].pack ? `弾 ${p.ammo[k]}` : WEAPONS[k].magic ? `魔力 ${WEAPONS[k].magic}` : null, '', () => { p.weapon = k; UI.close(); }); UI.item(c, '戻る', null, '', () => this.bagMenu()); }));
       for (const id of L) { const it = ITEMS[id], use = it.hp || it.sta; UI.item(b, `${it.n} ×${p.bag[id]}`, use ? '使う' : null, use ? [it.hp ? `体力 +${it.hp}` : '', it.sta ? `スタミナ +${it.sta}` : ''].filter(Boolean).join('　') : it.tool || (it.val ? '質屋で売れる' : '食べ物の店で売れる'), () => { this.eat(id); this.bagMenu(); }, !use); }
       UI.item(b, '戻る', null, '', () => UI.close());
     });

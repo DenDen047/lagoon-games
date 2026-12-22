@@ -4,12 +4,12 @@ function newPlayer(at) {
   const f = freeSpot(at.x, at.y, 9);
   G.player = makePed('player', f.x, f.y, { ammo: {}, owned: { fist: true }, armor: 0, car: null, safe: 2, weapon: 'fist', bag: {} }); G.peds.push(G.player); Jobs.dress();
 }
-function clearWorld() { G.room = G.out = G.act = G.fish = null; G.hold = []; Jobs.s = null; World.staff.forEach((s) => { s.next = 0; }); G.peds = []; G.cars = []; G.bullets = []; G.gibs = []; G.parts = []; G.fires = []; G.pools = []; G.pickups = []; World.parking.forEach((s) => { s.on = false; }); World.posts.forEach((s) => { s.next = 0; });
+function clearWorld() { Occult.reset(); G.room = G.out = G.act = G.fish = null; G.hold = []; Jobs.s = null; World.staff.forEach((s) => { s.next = 0; }); G.peds = []; G.cars = []; G.bullets = []; G.gibs = []; G.parts = []; G.fires = []; G.pools = []; G.pickups = []; World.parking.forEach((s) => { s.on = false; }); World.posts.forEach((s) => { s.next = 0; });
   World.loot.forEach((l) => { if (!l.got) G.pickups.push({ ...l, src: l, life: 1e9 }); }); G.aimed = G.defy = G.baseT = 0; }
 function startGame(cont) {
   const s = cont && loadGame(); Sky.start(s && s.sky); if (s && s.me) Object.assign(Look.me, s.me); G.way = null; clearWorld(); G.job = (s && JOBS[s.job] && s.job) || 'none'; G.car = (s && s.car) || null; Crew.load(s && s.crew); Decals.map.clear(); G.mission = null; setHeat(0); newPlayer(poiOf('home')); G.money = 300; G.story = 0; G.stats = { kills: 0, cars: 0, dist: 0, deaths: 0, arrests: 0, jobs: 0 };
   if (s) { G.money = s.money; G.story = s.story; Object.assign(G.stats, s.stats); Object.assign(G.player, { ammo: s.ammo, owned: s.owned, armor: s.armor || 0, bag: s.bag || {} }); }
-  G.record = (s && s.record) || 0; G.since = (s && s.since) || 0; G.jail = null; G.esc = null; G.sta = G.focus = 100;
+  G.record = (s && s.record) || 0; G.since = (s && s.since) || 0; G.jail = null; G.esc = null; G.movie = null; G.odd = { ...ODD0, ...((s && s.odd) || {}), baby: false }; G.mp = 100; G.sta = G.focus = 100;
   const p = G.player; G.cam.x = p.x; G.cam.y = p.y; populate(0, true); spawnCar(G.car ? G.car.type : 'kei', p.x + 60, p.y + 36, 0, { col: G.car ? G.car.col : '#9fc3c9', mine: true });
   $('title').classList.add('hidden'); $('hud').classList.remove('hidden'); UI.resume();
   if (!s) UI.talk([[S_, '三年ぶりの雨錆。相変わらず、空まで錆びてる。'], [S_, '弟はこの街で撃たれた。誰がやったのか、梶なら知ってるはずだ。まずは茶屋へ行こう。']], () => { UI.toast('黄色い矢印の先へ進む', 6000); setTimeout(() => UI.toast('地図の青い「警」が警察署。そこで警官になれる', 7000), 5000); });
@@ -101,8 +101,9 @@ function step(dt) {
   if (live) { const pa = G.arrest; controlPlayer(dt); if (G.mode !== 'play') return; updatePeds(dt); if (G.arrest === pa) G.arrest = Math.max(0, G.arrest - dt * 1.5); if (G.arrest > 1.6 && G.mode === 'play') startEscort();
     if (G.jail) { G.jail.t -= dt; if (G.jail.t <= 0) leaveJail('出所'); }
     const b = World.base, o = p.car || p; if (!p.train && o.x > b.x && o.x < b.x + b.w && o.y > b.y && o.y < b.y + b.h) { if (G.baseT <= 0) UI.toast('ここは軍の基地だ。兵士に見つかると撃たれる', 4000); G.baseT = Math.min(5, G.baseT + dt); } else G.baseT = Math.max(0, Math.min(G.baseT, 5) - dt * 2); }
-  else { if (G.mode === 'escort') { escort(dt); if (G.mode !== 'escort') return; } if (p && p.car && G.mode === 'dead') { p.car.thr = 0; p.car.str = 0; } updatePeds(dt); if (p && G.mode === 'dead') p.car && (p.x = p.car.x, p.y = p.car.y); }
-  Sky.update(dt); Phone.update(); Shop.update(dt); Crims.update(dt); Jobs.update(dt); Crew.update();
+  else { if (G.mode === 'movie') { Occult.movie(dt); if (G.mode !== 'movie') return; }
+    if (G.mode === 'escort') { escort(dt); if (G.mode !== 'escort') return; } if (p && p.car && G.mode === 'dead') { p.car.thr = 0; p.car.str = 0; } updatePeds(dt); if (p && G.mode === 'dead') p.car && (p.x = p.car.x, p.y = p.car.y); }
+  Sky.update(dt); Phone.update(); Shop.update(dt); Crims.update(dt); Jobs.update(dt); Crew.update(); Occult.update(dt);
   Trains.update(dt); updateCars(dt); updateBullets(dt); updateGore(dt); populate(dt); Missions.update(dt);
   if (G.heat > 0 && live) { G.unseen += dt; if (G.unseen > 11) { G.unseen = 5; setHeatDown(); } }
   G.shake *= Math.exp(-9 * dt); G.hurt = Math.max(0, G.hurt - dt * 1.4);
@@ -113,6 +114,7 @@ function setHeatDown() { const n = G.heat - 1, u = G.unseen; setHeat(n); G.unsee
 function camera(dt) {
   const C = G.cam, p = G.player;
   if (G.mode === 'title') { const a = G.t * 0.03; C.x = 2050 + Math.cos(a) * 430; C.y = 2160 + Math.sin(a) * 330; C.z = baseZoom() * 1.05; return; }
+  if (G.mode === 'movie') { const e = 1 - Math.exp(-3 * dt); C.x += (p.x - C.x) * e; C.y += (p.y + 118 - C.y) * e; C.z += (Math.min(baseZoom() * 1.35, VH / 370, VW / 220) - C.z) * e; return; }
   if (G.room) { const R = G.room.R, e = 1 - Math.exp(-5 * dt); C.x += (lerp(R.x + R.w / 2, p.x, 0.35) - C.x) * e; C.y += (lerp(R.y + R.h / 2, p.y, 0.35) - C.y) * e; C.z += (Math.min(baseZoom() * 1.5, VW / 400, VH / 270) - C.z) * (1 - Math.exp(-6 * dt)); return; }
   if (p.train) { const e = 1 - Math.exp(-4 * dt); C.x += (p.x + (p.train.stop > 0 ? 0 : Math.sign(STATIONS[p.train.to].x - p.x) * p.train.v * 0.35) - C.x) * e; C.y += (p.y + 70 - C.y) * e; C.z += (baseZoom() * 0.82 - C.z) * e; return; }
   const c = p.car; let tx, ty, tz = baseZoom(); if (c) { tx = c.x + c.vx * 0.42; ty = c.y + c.vy * 0.42; tz *= 1 - 0.24 * clamp(carSpeed(c) / 480, 0, 1); } else { const s = toScreen(p.x, p.y), k = Input.touch ? 0 : 0.14 / C.z; tx = p.x + (Input.mx - s.x) * k; ty = p.y + (Input.my - s.y) * k; tz *= G.aiming ? 1.3 : 1.12; }
@@ -123,12 +125,12 @@ function camera(dt) {
 cv.addEventListener('pointermove', (e) => { Input.mx = e.clientX; Input.my = e.clientY; });
 cv.addEventListener('pointerdown', (e) => { Snd.init(); if (e.pointerType === 'touch') return; Input.mx = e.clientX; Input.my = e.clientY; });
 // 右ボタンを押したまま左を押すと pointerdown が来ないので、ボタンは mouse イベントで見る
-cv.addEventListener('mousedown', (e) => { if (Input.touch) return; if (e.button === 0) { Input.down = true; Input.fresh = true; if (G.mode === 'escort') Input.tapSkip = true; } if (e.button === 2) Input.aimBtn = true; });
+cv.addEventListener('mousedown', (e) => { if (Input.touch) return; if (e.button === 0) { Input.down = true; Input.fresh = true; if (G.mode === 'escort' || G.mode === 'movie') Input.tapSkip = true; } if (e.button === 2) Input.aimBtn = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) Input.down = false; if (e.button === 2) Input.aimBtn = false; });
-cv.addEventListener('touchstart', () => { if (G.mode === 'escort') Input.tapSkip = true; }, { passive: true });
+cv.addEventListener('touchstart', () => { if (G.mode === 'escort' || G.mode === 'movie') Input.tapSkip = true; }, { passive: true });
 addEventListener('wheel', (e) => { if (G.mode === 'play') Input.wheel = e.deltaY; }, { passive: true });
 addEventListener('contextmenu', (e) => e.preventDefault());
-$('talk').addEventListener('click', () => UI.advance());
+$('talk').addEventListener('click', () => { if (G.mode === 'movie') Input.tapSkip = true; UI.advance(); });
 addEventListener('keydown', (e) => {
   Snd.init(); if (e.repeat) return;
   if (G.mode === 'talk' && ['Space', 'Enter', 'KeyE'].includes(e.code)) { e.preventDefault(); UI.advance(); Input.hit.clear(); }

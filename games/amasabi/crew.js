@@ -39,7 +39,7 @@ const Crew = {
   gear(p) {
     const pl = G.player;
     UI.open(`${p.name}に渡す`, (b) => {
-      for (const k of WORDER.slice(1)) if (pl.owned[k] && k !== 'molotov') UI.item(b, WEAPONS[k].name, '渡す', WEAPONS[k].pack ? '仲間が使う弾は減らない。自分の弾は手元に残る' : '', () => { this.back(p); pl.owned[k] = false; p.weapon = k; p.skin = G.skins[k] || null; if (pl.weapon === k) pl.weapon = 'fist'; Snd.play('click'); this.gear(p); });
+      for (const k of WORDER.slice(1)) if (pl.owned[k] && k !== 'molotov' && !WEAPONS[k].magic) UI.item(b, WEAPONS[k].name, '渡す', WEAPONS[k].pack ? '仲間が使う弾は減らない。自分の弾は手元に残る' : '', () => { this.back(p); pl.owned[k] = false; p.weapon = k; p.skin = G.skins[k] || null; if (pl.weapon === k) pl.weapon = 'fist'; Snd.play('click'); this.gear(p); });
       if (p.weapon !== 'fist') UI.item(b, `${WEAPONS[p.weapon].name}を返してもらう`, null, '', () => { this.back(p); this.gear(p); });
       if (pl.armor > 0) UI.item(b, '防弾着', '渡す', `残り ${Math.ceil(pl.armor)}`, () => { p.armor = Math.max(p.armor || 0, pl.armor); pl.armor = 0; this.gear(p); });
       for (const id of Object.keys(pl.bag)) if (ITEMS[id] && ITEMS[id].hp) UI.item(b, `${ITEMS[id].n} ×${pl.bag[id]}`, '渡す', `体力 +${ITEMS[id].hp}`, () => { Shop.eat(id, p); this.gear(p); }, p.hp >= p.maxHp);

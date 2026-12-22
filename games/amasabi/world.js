@@ -297,6 +297,19 @@ const GC = 160;
       q.path = [[290, 80], [60, 96], [150, 168], [290, 240], [60, 240]].map(([x, y]) => ({ x: X + x, y: Y + y }));
     }
   });
+  /* 団地と廃墟。宇宙人の子供と魔法陣がある */
+  { const X = ROOM_X + 3500, Y = 1000, w = 620, h = 380, c = { col: '#7d8791' }, q = World.rooms.apart = { type: 'apart', odd: true, x: X, y: Y, w, h, floor: '#a59a86', slots: [], spots: [], beds: [], door: { x: X + 42, y: Y + 186 }, path: [[90, 190], [300, 190], [560, 190]].map(([a, b]) => ({ x: X + a, y: Y + b })) };
+    const W_ = (a, b, k, l) => solid(X + a, Y + b, k, l, 32, 'wall', c); W_(0, 0, w, 10); W_(0, h - 10, w, 10); W_(0, 0, 10, h); W_(w - 10, 0, 10, h); W_(210, 10, 8, 150); W_(412, 10, 8, 150); W_(210, 222, 8, 148); W_(412, 222, 8, 148);
+    for (const y of [156, 218]) { W_(10, y, 100, 8); W_(154, y, 160, 8); W_(358, y, 156, 8); W_(558, y, 52, 8); }
+    [10, 218, 420].forEach((x, i) => { for (const top of [1, 0]) { const y = top ? 10 : h - 32; for (const k of [14, 132]) { solid(X + x + k, Y + y, 46, 22, 26, 'shelf', { col: '#8a6a48' }); q.spots.push({ x: X + x + k + 23, y: Y + y + 11 }); } solid(X + x + 14, Y + (top ? 92 : 240), 62, 40, 9, 'bed', { col: ['#7f9ab5', '#b58a7f', '#8fae86'][i] }); q.beds.push({ x: X + x + 45, y: Y + (top ? 112 : 260) }); solid(X + x + 124, Y + (top ? 76 : 276), 36, 28, 12, 'crate', { col: '#8f6b42' }); } });
+  }
+  { const X = ROOM_X + 4500, Y = 1000, w = 660, h = 420, c = { col: '#59554f' }, q = World.rooms.ruin = { type: 'ruin', odd: true, x: X, y: Y, w, h, floor: '#8b8474', slots: [], spots: [], beds: [], door: { x: X + 60, y: Y + h - 26 }, circle: { x: X + 560, y: Y + 210 }, zomb: [[270, 80], [330, 330], [400, 200], [230, 210], [500, 90]].map(([a, b]) => ({ x: X + a, y: Y + b })) };
+    const W_ = (a, b, k, l) => solid(X + a, Y + b, k, l, 32, 'wall', c); W_(0, 0, w, 10); W_(0, h - 10, w, 10); W_(0, 0, 10, h); W_(w - 10, 0, 10, h); W_(150, 10, 10, 120); W_(150, 200, 10, 210); W_(440, 10, 10, 150); W_(440, 262, 10, 148); W_(160, 260, 110, 10); W_(330, 260, 40, 10);
+    for (const [x, y] of [[40, 14], [200, 14], [330, 14], [200, 384], [360, 384], [580, 14]]) { solid(X + x, Y + y, 50, 22, 26, 'shelf', { col: '#5a4a3a' }); q.spots.push({ x: X + x + 25, y: Y + y + 11 }); }
+    for (const [x, y, k] of [[70, 200, 22], [285, 150, 26], [390, 300, 20], [500, 340, 24]]) solid(X + x, Y + y, k, k * 0.8, 9, 'crate', { col: '#6d675e' });
+  }
+  poi('apart', '雨錆第三団地', '団', '#9af0b4', 5, 2, 0.5); poi('ruin', '港の廃病院', '廃', '#c98bff', 0, 3, 0.85); poi('ruin', '森の廃墟', '廃', '#c98bff', 10, 2, 0.2);
+  { const r = World.ruinAt = World.pois[World.pois.length - 1]; solid(r.x - 95, r.y - 158, 190, 118, 38, 'bldg', { col: '#4e4b45', seed: 5, dist: 'office' }); World.trees = World.trees.filter((t) => Math.abs(t.x - r.x) > 120 || Math.abs(t.y - r.y + 100) > 95); }
   poi('scrap', '解体屋', '解', '#b9b3a5', 0, 4, 0.5);
 
   World.solids.forEach((s) => {
