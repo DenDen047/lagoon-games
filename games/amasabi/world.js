@@ -274,6 +274,8 @@ const GC = 160;
   World.loot.push({ t: 'cash', n: 1500, x: ISLE.x + 146, y: ISLE.y + 40 }, { t: 'ammo', w: 'shotgun', n: 24, x: ISLE.x + 180, y: ISLE.y + 44 });
   poi('mart', '深夜商店', '店', '#8fe3a0', 4, 1, 0.5); poi('mart', '深夜商店 坂上店', '店', '#8fe3a0', 6, 1, 0.45); poi('mart', '深夜商店 港店', '店', '#8fe3a0', 1, 4, 0.5);
   poi('pawn', '質屋「三日月」', '質', '#e0b0ff', 3, 1, 0.5); poi('pawn', '質屋「五光」', '質', '#e0b0ff', 6, 4, 0.5);
+  poi('police', '雨錆警察署', '警', '#6fa8ff', 3, 1, 0.5, 1); poi('police', '東警察署', '警', '#6fa8ff', 6, 2, 0.25);
+  World.pois.filter((q) => q.id === 'police').forEach((q) => World.neons.push({ x: q.x + 46, y: q.y - 22, z: 30, text: '警察署', col: '#5f9dff', owner: null }));
   poi('work', '職業紹介所', '職', '#ffd0e0', 2, 0, 0.5); poi('work', '職業紹介所 東窓口', '職', '#ffd0e0', 7, 2, 0.5);
   poi('dealer', '中古車店', '車', '#ffc531', 7, 4, 0.5);
   [[5, 1, 0.3], [6, 2, 0.6], [7, 1, 0.5], [0, 1, 0.5], [0, 0, 0.6], [5, 6, 0.5], [9, 3, 0.15]].forEach(([i, j, t]) => poi('house', '民家', '戸', '#9aa4b0', i, j, t));

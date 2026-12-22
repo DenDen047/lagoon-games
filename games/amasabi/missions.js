@@ -7,14 +7,14 @@ const curb = (i, j, t = 0.5) => { const b = blockOf(i, j); return { x: b.x + b.w
 
 const STORY = [
   { name: '濡れた荷物', at: 'tea', pay: 400,
-    talk: [[K_, '戻ったのか、シグレ。……その黄色いレインコート、まだ着てるんだな。'], [S_, '弟が死んだ夜も着てた。脱ぐ理由がない。'], [K_, '運び屋の口がある。港のコンテナ置き場に白いバンが停めてある。板金屋まで転がしてくれ。'], [K_, '荷は見るな。見張りが二人いる。話は通じない。']],
+    talk: [[K_, '戻ったのか、シグレ。……その黄色いマフラー、まだ巻いてるんだな。'], [S_, '弟が死んだ夜も巻いてた。外す理由がない。'], [K_, '運び屋の口がある。港のコンテナ置き場に白いバンが停めてある。板金屋まで転がしてくれ。'], [K_, '荷は見るな。見張りが二人いる。話は通じない。']],
     steps: () => { const a = midOf(0, 5); return [{ t: 'steal', car: 'van', at: a, text: '港のコンテナ置き場で白いバンを奪う', guard: 2 }, { t: 'deliver', at: poiOf('garage'), text: 'バンを板金屋へ届ける' }]; },
     end: [[S_, '荷台から血が垂れてたぞ、梶。'], [K_, '……見るなと言ったろう。金だ。']] },
   { name: '取り立て', at: 'tea', pay: 600,
     talk: [[K_, '錆鮫組の連中が、うちの上がりを抜いた。四人。西の公園で飲んでる。'], [S_, '話し合いは？'], [K_, '終わった。鉈と拳銃を渡しておく。目撃者には気をつけろ。電話を耳に当てたら、数秒で警察が来る。']],
     give: (p) => { p.owned.cleaver = true; p.owned.pistol = true; p.ammo.pistol = (p.ammo.pistol || 0) + 36; },
     steps: () => [{ t: 'kill', at: midOf(1, 1, 0, 130), n: 4, text: '公園にいる錆鮫組を始末する' }],
-    end: [[K_, '早かったな。……コートが真っ赤だ。銭湯に寄ってから帰れ。血の臭いで警官が振り向くぞ。']] },
+    end: [[K_, '早かったな。……上着が真っ赤だ。銭湯に寄ってから帰れ。血の臭いで警官が振り向くぞ。']] },
   { name: '逃げる会計士', at: 'tea', pay: 900,
     talk: [[K_, '組の会計士が街を出る。弟の口座から金を抜いた男だ。'], [S_, '弟の？'], [K_, 'ああ。赤いスポーツカーに乗ってる。逃がすな。']],
     steps: () => [{ t: 'chase', car: 'sports', node: [3, 3], text: '会計士を逃がすな', vip: '会計士' }],
@@ -29,12 +29,12 @@ const STORY = [
     end: [[S_, '最後の頁。「運び屋一名、処分代。支払人、梶」。'], [S_, '……引き金を引いたのは鱶丸。払ったのは、梶。']] },
   { name: '鮫の首', at: 'home', pay: 3000,
     talk: [[S_, '順番に行く。まずは組長の鱶丸。毎晩、東の魚市場で帳場を開いてる。'], [S_, '用心棒が八人。鱶丸は散弾銃を手放さない。弾はたっぷり持っていく。']],
-    steps: () => [{ t: 'kill', at: midOf(6, 0), n: 8, wide: 170, boss: true, text: '魚市場で鱶丸を殺す', cry: [F_, '黄色い合羽……ああ、あの小僧の身内か。よく鳴いたぞ、あいつは。'] }],
+    steps: () => [{ t: 'kill', at: midOf(6, 0), n: 8, wide: 170, boss: true, text: '魚市場で鱶丸を殺す', cry: [F_, '黄色いマフラー……ああ、あの小僧の身内か。よく鳴いたぞ、あいつは。'] }],
     end: [[S_, 'あと一人。']] },
   { name: '雨宿り', at: 'home', pay: 5000,
     talk: [[S_, '茶屋の灯りが消えてる。梶は気づいた。'], [S_, '黒い車で街を出る気だ。弟を売った金で。']],
     steps: () => [{ t: 'chase', car: 'sedan', node: [3, 2], col: '#14161a', hp: 260, text: '梶を逃がすな', vip: '梶', heat: 2 }],
-    end: [[S_, '弟の仇は、みんな死んだ。'], [S_, '雨はまだやまない。……コートを洗いに行こう。']], last: true },
+    end: [[S_, '弟の仇は、みんな死んだ。'], [S_, '雨の匂いがする。……上着を洗いに行こう。']], last: true },
 ];
 
 const Missions = {
@@ -67,14 +67,14 @@ const Missions = {
   foe(kind, at) { const f = freeSpot(at.x, at.y, 10); return spawnPed(kind, f.x, f.y, { foe: true, keep: true, post: f, st: 'post' }); },
   guards(at, n, r) { return Array.from({ length: n }, (_, i) => this.foe('gang', { x: at.x + Math.cos(i / n * TAU + 0.4) * r * (i % 2 ? 1 : 0.55), y: at.y + Math.sin(i / n * TAU + 0.4) * r * (i % 2 ? 1 : 0.55) })); },
   target() {
-    if (G.jail || G.room || G.mode === 'escort') return null; const M = G.mission; if (!M) { const j = Jobs.target(); if (j) return j; const q = this.giver(); return q ? { x: q.x, y: q.y, col: '#f2c21a' } : null; }
+    if (G.jail || G.room || G.mode === 'escort') return null; const M = G.mission; if (!M) { const j = Way.target() || Jobs.target(); if (j) return j; const q = this.giver(); return q ? { x: q.x, y: q.y, col: '#f2c21a' } : null; }
     const s = M.steps[M.i]; if (!s) return null; const p = G.player;
     if (s.t === 'steal') return M.car; if (s.t === 'deliver') return p.car === M.car ? s.at : M.car;
     if (s.t === 'kill') { const L = s.left.filter((q) => !q.dead); return L.sort((a, b) => distTo(a, p) - distTo(b, p))[0]; }
     if (s.t === 'drops') return s.at[s.k]; if (s.t === 'chase') return s.c.vip ? s.c : s.v; if (s.t === 'pickup') return s.at; return null;
   },
   text() {
-    if (G.jail) return null; if (G.room) return { a: G.room.poi.name, b: G.hold.length ? `手に ${G.hold.length} 点　${yen(total())}` : G.room.type === 'house' ? '見つからないように盗む' : '棚から取って、店員に渡す' }; const M = G.mission; if (!M) { const j = Jobs.text(); if (j) return j; const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
+    if (G.jail) return null; if (G.room) return { a: G.room.poi.name, b: G.hold.length ? `手に ${G.hold.length} 点　${yen(total())}` : G.room.type === 'house' ? '見つからないように盗む' : '棚から取って、店員に渡す' }; const M = G.mission; if (!M) { if (G.way) return { a: '行き先', b: G.way.name }; const j = Jobs.text(); if (j) return j; const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
     const s = M.steps[M.i]; if (!s) return null; let b = s.text;
     if (s.t === 'kill') b += `　残り ${s.left.filter((q) => !q.dead).length}`; if (s.t === 'drops') b += `　${s.k}/${s.at.length}　残り ${Math.ceil(s.left)} 秒`; if (s.t === 'deliver' && G.player.car !== M.car) b = 'さっきの車に戻る';
     return { a: M.def.name, b, hot: s.t === 'drops' && s.left < 20 };

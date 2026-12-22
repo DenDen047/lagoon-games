@@ -64,7 +64,7 @@ function physCar(c, dt) {
   }
   vf *= Math.exp(-(c.dead ? 3 : c.hb ? 1.5 : c.thr ? 0.12 : 0.8) * dt);
   if (T.boat) vf *= Math.exp(-0.35 * dt);
-  const slide = T.boat ? 0 : Math.abs(vl); vl *= Math.exp(-(T.boat ? 1.7 : c.hb ? 1.5 : 5.2) * dt);
+  const slide = T.boat ? 0 : Math.abs(vl); vl *= Math.exp(-(T.boat ? 1.7 : (c.hb ? 1.5 : 5.2) * (1 - 0.5 * Sky.depth) * (Sky.rain > 0.3 ? 0.88 : 1)) * dt);
   c.a += c.str * 2.7 * clamp(vf / 130, -1, 1) * (c.hb ? 1.35 : 1 - clamp(vf / 1400, 0, 0.3)) * dt + (c.spin || 0) * dt; c.spin = (c.spin || 0) * Math.exp(-4 * dt);
   const k2 = Math.cos(c.a), s2 = Math.sin(c.a); c.vx = k * vf - s * vl; c.vy = s * vf + k * vl;
   const ox = c.x, oy = c.y; c.x += c.vx * dt; c.y += c.vy * dt;
@@ -153,7 +153,7 @@ function driveTo(c, tx, ty, sp, dt) {
   if (ped) { c.str = clamp(d * 2.4, -1, 1); c.thr = vf > 6 ? -1 : 0; c.hb = false; c.held = (c.held || 0) + dt; if (vf < 6) { c.vx *= 0.8; c.vy *= 0.8; } if (c.held > 3) { c.held = 0; if (chance(0.5)) Snd.play('horn', c.x, c.y); if (ped !== G.player && !ped.post) { const s = toLocal(c, ped.x, ped.y).y >= 0 ? 1 : -1; ped.dv = [-Math.sin(c.a) * s, Math.cos(c.a) * s]; ped.dg = 0.5; } } return; }
   c.held = 0;
   // 近くに人がいるときは、すぐ止まれる速さまで落とす
-  if (sp > 120 && !(c.ai === 'cop' && G.heat >= 5)) for (const p of G.peds) if (!p.dead && p !== G.player && Math.abs(p.x - c.x) < 190 && Math.abs(p.y - c.y) < 190) { const l = toLocal(c, p.x, p.y); if (l.x > 0 && l.x < 185 && Math.abs(l.y) < 42) { sp = Math.min(sp, 130); break; } }
+  const look = Math.max(185, vf * 0.85); if (sp > 120 && !(c.ai === 'cop' && G.heat >= 5)) for (const p of G.peds) if (!p.dead && p !== G.player && Math.abs(p.x - c.x) < look && Math.abs(p.y - c.y) < look) { const l = toLocal(c, p.x, p.y); if (l.x > 0 && l.x < look && Math.abs(l.y) < 42) { sp = Math.min(sp, 130); break; } }
   c.str = clamp(d * 2.4, -1, 1); const want = sp * (Math.abs(d) > 0.45 ? Math.max(0.35, 1 - Math.abs(d) * 0.55) : 1);
   c.thr = clamp((want - vf) / 45, -1, 1); if (sp <= 0 && vf < 8) c.thr = 0; c.hb = false;
   if (sp > 30 && Math.abs(vf) < 16) { c.stuck += dt; if (c.stuck > 1.5) { c.stuck = 0; c.rev = 0.9; } } else c.stuck = Math.max(0, c.stuck - dt);
@@ -161,6 +161,8 @@ function driveTo(c, tx, ty, sp, dt) {
 function laneStart(c) {        // from → to の車線の終点と曲がり角の点を並べる
   const A = World.nodes[c.from], B = World.nodes[c.to], d = hyp(B.x - A.x, B.y - A.y), ux = (B.x - A.x) / d, uy = (B.y - A.y) / d;
   c.u = { x: ux, y: uy }; c.end = { x: B.x + uy * 27 - ux * 88, y: B.y - ux * 27 - uy * 88 }; c.wp = null;
+  // 曲がる方向を先に決めて、合図を出す
+  c.nx2 = c.ai === 'flee' || c.ai === 'escort' ? null : pickNext(c); c.sig = 0; c.yT = 0; if (c.nx2 !== null) { const N = World.nodes[c.nx2], l = hyp(N.x - B.x, N.y - B.y), k = ux * (N.y - B.y) / l - uy * (N.x - B.x) / l; c.sig = k > 0.5 ? 1 : k < -0.5 ? -1 : 0; }
 }
 function pickNext(c) {
   const B = World.nodes[c.to]; let o = B.links.filter((l) => l !== c.from); if (!o.length) o = B.links;
@@ -176,23 +178,28 @@ function blocked(c, look) {
   return false;
 }
 function trafficAI(c, dt) {
-  const fast = c.panic > 0 || c.ai === 'flee'; if (c.panic > 0) c.panic -= dt;
-  let sp = c.ai === 'flee' ? 330 : fast ? 190 : c.ai === 'escort' ? 190 : 135, t;
+  const fast = c.ai === 'flee'; let red = false; if (c.panic > 0) c.panic -= dt;   // 驚いても信号は守る
+  let sp = fast ? 330 : c.ai === 'escort' ? 190 : c.panic > 0 ? 165 : c.x > RURAL_X ? 155 : 135, t;
   if (!c.wp) {
     const rem = (c.end.x - c.x) * c.u.x + (c.end.y - c.y) * c.u.y;
     if (rem < 8) {
-      const B = World.nodes[c.to], n = pickNext(c), N = World.nodes[n], d = hyp(N.x - B.x, N.y - B.y), ux = (N.x - B.x) / d, uy = (N.y - B.y) / d;
+      const B = World.nodes[c.to], n = c.ai === 'traffic' && c.nx2 !== null && c.nx2 !== undefined && B.links.includes(c.nx2) ? c.nx2 : pickNext(c), N = World.nodes[n], d = hyp(N.x - B.x, N.y - B.y), ux = (N.x - B.x) / d, uy = (N.y - B.y) / d;
       const p0 = c.end, p2 = { x: B.x + uy * 27 + ux * 80, y: B.y - ux * 27 + uy * 80 }, st = Math.abs(ux * c.u.x + uy * c.u.y) > 0.9;
       const m = st ? { x: (p0.x + p2.x) / 2, y: (p0.y + p2.y) / 2 } : Math.abs(c.u.x) > 0.5 ? { x: p2.x, y: p0.y } : { x: p0.x, y: p2.y };
       c.wp = [0.35, 0.65, 1].map((q) => ({ x: (1 - q) ** 2 * p0.x + 2 * q * (1 - q) * m.x + q * q * p2.x, y: (1 - q) ** 2 * p0.y + 2 * q * (1 - q) * m.y + q * q * p2.y })); c.turn = !st;
       c.from = c.to; c.to = n;
     } else {
       const lx = c.end.x - c.u.x * (rem - Math.min(rem, 62)), ly = c.end.y - c.u.y * (rem - Math.min(rem, 62)); t = { x: lx, y: ly };
-      if (!fast) { const B = World.nodes[c.to], g = lightOf(B); if (B.lights && rem < 75 && rem > 4 && g !== (Math.abs(c.u.x) > 0.5 ? 'h' : 'v')) sp = rem < 34 ? 0 : 60; } else if (rem < 170) sp = Math.min(sp, 210);
+      if (!fast) { const B = World.nodes[c.to], g = lightOf(B); if (B.lights && rem > 3 && g !== (Math.abs(c.u.x) > 0.5 ? 'h' : 'v')) { red = true; sp = rem < 36 ? 0 : rem < 150 ? 70 : sp; }
+        else if (rem < 34 && rem > 3 && c.yT < 6) {    // 青でも、対向車を待ってから右折し、交差点が詰まっていれば入らない
+          const wait = G.cars.some((o) => { if (o === c || o.dead) return false; const d = hyp(o.x - B.x, o.y - B.y); if (d < 85 && carSpeed(o) < 14 && toLocal(c, o.x, o.y).x > 0) return true; return c.sig === 1 && o.ai === 'traffic' && o.u && o.sig !== 1 && ((o.to === c.to && !o.wp && o.u.x * c.u.x + o.u.y * c.u.y < -0.9 && d < 270) || (o.wp && o.from === c.to && d < 110 && toLocal(c, o.x, o.y).x > 0)); });
+          if (wait) { red = true; sp = 0; c.yT += dt; }
+        } else if (rem < 130 && c.sig) sp = Math.min(sp, 100); } else if (rem < 170) sp = Math.min(sp, 210);
     }
   }
   if (c.wp) { t = c.wp[0]; if (c.turn) sp = Math.min(sp, fast ? 170 : 85); if (hyp(t.x - c.x, t.y - c.y) < (fast ? 44 : 26)) { c.wp.shift(); if (!c.wp.length) laneStart(c); } }
-  if (!fast && blocked(c, 26 + carSpeed(c) * 0.3)) { sp = 0; c.wait = (c.wait || 0) + dt; if (c.wait > 5) { c.wait = -3; if (chance(0.4)) Snd.play('horn', c.x, c.y); } if (c.wait < 0) sp = 45; } else c.wait = Math.min(0, (c.wait || 0) + dt);
+  if (red) { c.wait = Math.min(0, c.wait || 0); if (blocked(c, 26 + carSpeed(c) * 0.3)) sp = 0; }
+  else if (!fast && blocked(c, 26 + carSpeed(c) * 0.3)) { sp = 0; c.wait = (c.wait || 0) + dt; if (c.wait > 5) { c.wait = -3; if (chance(0.4)) Snd.play('horn', c.x, c.y); } if (c.wait < 0) sp = 45; } else c.wait = Math.min(0, (c.wait || 0) + dt);
   driveTo(c, t.x, t.y, sp, dt);
 }
 function shell(c, a, by) {
@@ -288,7 +295,7 @@ function populate(dt, first) {
   if (G.room) return;
   const near = (o) => distTo(o, G.cam) < 1350;
   const civ = G.peds.filter((p) => !p.dead && p.kind === 'civ').length, tr = G.cars.filter((c) => c.ai === 'traffic').length;
-  const rural = G.cam.x > RURAL_X, sea = isWater(G.cam.x, G.cam.y), nCiv = sea ? 12 : rural ? 16 : 46, nCar = sea ? 6 : rural ? 10 : 22;
+  const rural = G.cam.x > RURAL_X, sea = isWater(G.cam.x, G.cam.y), nCiv = sea ? 12 : rural ? 16 : Math.round(lerp(46, 34, Sky.n)), nCar = sea ? 6 : rural ? 10 : 22;
   if (first) { for (let i = 0; i < 90 && G.peds.length < nCiv; i++) spawnCiv(120); for (let i = 0; i < 80 && G.cars.length < nCar - 2; i++) spawnTraffic(260); }
   else { if (civ < nCiv) spawnCiv(); if (tr < nCar && chance(0.5)) spawnTraffic(); }
   // 停まっている車

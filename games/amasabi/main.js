@@ -7,12 +7,12 @@ function newPlayer(at) {
 function clearWorld() { G.room = G.out = G.act = G.fish = null; G.hold = []; Jobs.s = null; World.staff.forEach((s) => { s.next = 0; }); G.peds = []; G.cars = []; G.bullets = []; G.gibs = []; G.parts = []; G.fires = []; G.pools = []; G.pickups = []; World.parking.forEach((s) => { s.on = false; }); World.posts.forEach((s) => { s.next = 0; });
   World.loot.forEach((l) => { if (!l.got) G.pickups.push({ ...l, src: l, life: 1e9 }); }); G.aimed = G.defy = G.baseT = 0; }
 function startGame(cont) {
-  const s = cont && loadGame(); clearWorld(); G.job = (s && JOBS[s.job] && s.job) || 'none'; G.car = (s && s.car) || null; Crew.load(s && s.crew); Decals.map.clear(); G.mission = null; setHeat(0); newPlayer(poiOf('home')); G.money = 300; G.story = 0; G.stats = { kills: 0, cars: 0, dist: 0, deaths: 0, arrests: 0, jobs: 0 };
+  const s = cont && loadGame(); Sky.start(s && s.sky); if (s && s.me) Object.assign(Look.me, s.me); G.way = null; clearWorld(); G.job = (s && JOBS[s.job] && s.job) || 'none'; G.car = (s && s.car) || null; Crew.load(s && s.crew); Decals.map.clear(); G.mission = null; setHeat(0); newPlayer(poiOf('home')); G.money = 300; G.story = 0; G.stats = { kills: 0, cars: 0, dist: 0, deaths: 0, arrests: 0, jobs: 0 };
   if (s) { G.money = s.money; G.story = s.story; Object.assign(G.stats, s.stats); Object.assign(G.player, { ammo: s.ammo, owned: s.owned, armor: s.armor || 0, bag: s.bag || {} }); }
   G.record = (s && s.record) || 0; G.since = (s && s.since) || 0; G.jail = null; G.esc = null; G.sta = G.focus = 100;
   const p = G.player; G.cam.x = p.x; G.cam.y = p.y; populate(0, true); spawnCar(G.car ? G.car.type : 'kei', p.x + 60, p.y + 36, 0, { col: G.car ? G.car.col : '#9fc3c9', mine: true });
   $('title').classList.add('hidden'); $('hud').classList.remove('hidden'); UI.resume();
-  if (!s) UI.talk([[S_, '三年ぶりの雨錆。相変わらず、空まで錆びてる。'], [S_, '弟はこの街で撃たれた。誰がやったのか、梶なら知ってるはずだ。まずは茶屋へ行こう。']], () => UI.toast('黄色い矢印の先へ進む', 5000));
+  if (!s) UI.talk([[S_, '三年ぶりの雨錆。相変わらず、空まで錆びてる。'], [S_, '弟はこの街で撃たれた。誰がやったのか、梶なら知ってるはずだ。まずは茶屋へ行こう。']], () => { UI.toast('黄色い矢印の先へ進む', 6000); setTimeout(() => UI.toast('地図の青い「警」が警察署。そこで警官になれる', 7000), 5000); });
 }
 function playerDown(kind) {
   if (G.mode === 'dead') return; G.mode = 'dead'; G.deadT = 3.4; G.arrest = 0; document.body.classList.remove('play'); G.stats.deaths++; G.jail = null; Snd.play('fail');
@@ -45,10 +45,10 @@ function escort(dt) {
   const f = E.st === 2 ? (E.last ? clamp(1 - (E.t - 9) * 1.2, 0, 1) : clamp((E.t - 8.2) * 1.6, 0, 1)) : 0; $('fade').style.opacity = Math.max(f, E.last ? clamp((E.t - 12) * 1.2, 0, 1) : 0);
 }
 function enterJail() {
-  const p = G.player, y = World.yard, c = p.car; p.car = null; if (c) c.gone = true; G.esc = null; $('fade').style.opacity = 0; G.jail = { t: 120 }; p.x = y.x; p.y = y.y; p.safe = 2; p.blood = 0; p.hp = p.maxHp; G.cam.x = p.x; G.cam.y = p.y;
+  const p = G.player, y = World.yard, c = p.car; p.car = null; if (c) c.gone = true; G.esc = null; $('fade').style.opacity = 0; G.jail = { t: G.surrender ? 60 : 120 }; G.surrender = false; p.x = y.x; p.y = y.y; p.safe = 2; p.blood = 0; p.hp = p.maxHp; G.cam.x = p.x; G.cam.y = p.y;
   for (let i = 0; i < 7; i++) { const f = freeSpot(y.x + Math.cos(i * 0.9) * (90 + i * 22), y.y + Math.sin(i * 0.9) * 70, 9), k = spawnPed('civ', f.x, f.y, { post: f, st: 'post', keep: true, inmate: true }); delete k.look.umb; k.look.top = '#8a9a78'; k.look.pants = '#8a9a78'; }
   for (const s of [-1, 1]) { const f = freeSpot(y.x + s * 250, y.y, 9); spawnPed('cop', f.x, f.y, { post: f, st: 'post', keep: true }); }
-  UI.resume(); UI.banner('刑務所', '刑期が終わるまで二分。窓口で保釈金も払える');
+  UI.resume(); UI.banner('刑務所', `刑期が終わるまで ${G.jail.t} 秒。窓口で保釈金も払える`);
 }
 function leaveJail(why) {
   const p = G.player, q = World.prison; G.jail = null; G.record++; G.since = 0; G.peds.forEach((k) => { if (k.post && !World.posts.includes(k.post)) k.keep = false; });
@@ -67,6 +67,7 @@ function controlPlayer(dt) {
   // 時間のかかる作業。動くとやめる
   if (G.act) { const A = G.act; if (hyp(ax.x, ax.y) > 0.3 && A.t > 0.2) { G.act = null; UI.toast('やめた', 900); } else { A.t += dt; movePed(p, 0, 0, 0, dt); G.promptT = [['…', A.label]]; if (A.t >= A.max) { G.act = null; A.fn(); } return; } }
   if (G.fish) { Shop.fishing(p, ax, dt); if (G.fish) return; }
+  if (Input.pressed('KeyP') && !G.jail && !G.room) { const k = Phone.crook(); if (!(k && !k.tip && G.promptT && G.promptT.some((x) => x[0] === 'P'))) { Phone.menu(); return; } }
   if (Input.pressed('KeyI') && !G.jail) { Shop.bagMenu(); return; }
   if (Input.pressed('KeyQ')) switchWeapon(1); if (Input.wheel) { switchWeapon(Input.wheel > 0 ? 1 : -1); Input.wheel = 0; }
   WORDER.forEach((w, i) => { if (Input.pressed('Digit' + (i + 1)) && p.owned[w]) { p.weapon = w; Snd.play('click'); } });
@@ -88,7 +89,7 @@ function controlPlayer(dt) {
   } else {
     const mv = hyp(ax.x, ax.y) > 0.1; let run = mv && !G.aiming && (k.has('ShiftLeft') || k.has('ShiftRight') || (Input.touch && hyp(ax.x, ax.y) > 0.92)); if (G.sta <= 0) G.tired = true; if (G.sta > 28) G.tired = false; if (G.tired) run = false; G.sta = clamp(G.sta + (run ? -17 : mv ? 11 : 20) * dt, 0, 100);
     movePed(p, ax.x, ax.y, run ? 184 : G.aiming ? 82 : 118, dt); p.a = aim; G.stats.dist += p.sp * dt; if (trig) fire(p, aim);
-    p.blood = Math.max(0, p.blood - dt * 0.007);
+    p.blood = Math.max(0, p.blood - dt * 0.009 * Math.min(1.5, Sky.rain));   // 血は雨で落ちる
   }
   // 銃を向けられている間、止まっていれば逮捕、動けば発砲
   if (G.aimed > 0 && G.heat === 2) { G.aimed -= dt; if ((p.car ? carSpeed(p.car) < 25 : p.sp < 15) && !trig) G.arrest += dt * 0.75; else { G.defy += dt; if (G.defy > 1.8) { G.defy = 0; addHeat(3 - G.heatPts); } } } else G.defy = Math.max(0, G.defy - dt * 0.3);
@@ -101,7 +102,7 @@ function step(dt) {
     if (G.jail) { G.jail.t -= dt; if (G.jail.t <= 0) leaveJail('出所'); }
     const b = World.base, o = p.car || p; if (!p.train && o.x > b.x && o.x < b.x + b.w && o.y > b.y && o.y < b.y + b.h) { if (G.baseT <= 0) UI.toast('ここは軍の基地だ。兵士に見つかると撃たれる', 4000); G.baseT = Math.min(5, G.baseT + dt); } else G.baseT = Math.max(0, Math.min(G.baseT, 5) - dt * 2); }
   else { if (G.mode === 'escort') { escort(dt); if (G.mode !== 'escort') return; } if (p && p.car && G.mode === 'dead') { p.car.thr = 0; p.car.str = 0; } updatePeds(dt); if (p && G.mode === 'dead') p.car && (p.x = p.car.x, p.y = p.car.y); }
-  Shop.update(dt); Crims.update(dt); Jobs.update(dt); Crew.update();
+  Sky.update(dt); Phone.update(); Shop.update(dt); Crims.update(dt); Jobs.update(dt); Crew.update();
   Trains.update(dt); updateCars(dt); updateBullets(dt); updateGore(dt); populate(dt); Missions.update(dt);
   if (G.heat > 0 && live) { G.unseen += dt; if (G.unseen > 11) { G.unseen = 5; setHeatDown(); } }
   G.shake *= Math.exp(-9 * dt); G.hurt = Math.max(0, G.hurt - dt * 1.4);
@@ -131,7 +132,7 @@ $('talk').addEventListener('click', () => UI.advance());
 addEventListener('keydown', (e) => {
   Snd.init(); if (e.repeat) return;
   if (G.mode === 'talk' && ['Space', 'Enter', 'KeyE'].includes(e.code)) { e.preventDefault(); UI.advance(); Input.hit.clear(); }
-  else if (e.code === 'Escape' || e.code === 'KeyM') { if (G.mode === 'play') UI.pause(); else if (G.mode === 'menu') UI.close(); }
+  else if (e.code === 'Escape' || e.code === 'KeyM') { if (G.mode === 'play') UI.pause(); else if (G.mode === 'menu' && $('title').classList.contains('hidden')) UI.close(); }
 });
 function setTouch() { if (Input.touch) return; Input.touch = true; document.body.classList.add('touch'); $('pad').classList.remove('hidden'); }
 addEventListener('touchstart', () => { setTouch(); Snd.init(); }, { passive: true }); if (matchMedia('(pointer: coarse)').matches) setTouch();
@@ -150,7 +151,7 @@ Forge.load();
 try { Object.assign(G, JSON.parse(localStorage.getItem(PREF)) || {}); } catch (e) { /* 設定が読めなければ既定値 */ }
 $('goreT').checked = G.gore; $('goreT').onchange = (e) => { G.gore = e.target.checked; savePref(); };
 const hasSave = !!loadGame(); $('btnCont').classList.toggle('hidden', !hasSave); if (hasSave) { $('btnNew').textContent = '最初から'; $('btnNew').classList.remove('main'); }
-$('btnCont').onclick = () => { Snd.init(); startGame(true); }; $('btnNew').onclick = () => { Snd.init(); startGame(false); };
+$('btnCont').onclick = () => { Snd.init(); startGame(true); }; $('btnNew').onclick = () => { Snd.init(); Object.assign(Look.me, ME0); Look.menu('この姿で始める', () => { $('modal').classList.add('hidden'); startGame(false); }); };
 G.player = makePed('player', -5000, -5000, { ammo: {}, owned: {}, armor: 0, car: null, safe: 9 }); camera(0); populate(0, true);
 let last = performance.now(), acc = 0;
 function frame(now) {

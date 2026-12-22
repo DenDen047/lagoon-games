@@ -37,6 +37,7 @@ const Shop = {
       this.enter(q); return true;
     }
     if (q.id === 'dealer') { this.dealer(q); return true; }
+    if (q.id === 'police') { Jobs.police(q); return true; }
     if (q.id === 'work') { Jobs.menu(); return true; }
     if (q.id === 'farm') { if (G.mission) { UI.toast('いまの仕事を終えてから'); return true; } UI.open(q.name, (b) => { const pay = G.job === 'farmer' ? 420 : 260; UI.item(b, '収穫を手伝う', pay, '畑を回って 8 か所の作物を集める。車は使えない', () => { UI.close(); this.harvest(q, pay); }); UI.item(b, 'やめる', null, '', () => UI.close()); }); return true; }
     if (q.id === 'fish') { if (p.car) { UI.toast('船や車から降りて釣る'); return true; } G.fish = { st: 0, t: this.wait() }; UI.toast('糸を垂らした。引いたらすぐ合わせる'); return true; }

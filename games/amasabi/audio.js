@@ -75,7 +75,7 @@ const Snd = (() => {
     engG.gain.setTargetAtTime(on && c && !c.dead ? 0.09 : 0, t, 0.08); eng.frequency.setTargetAtTime(42 + (sp % 170) * 0.42 + sp * 0.1, t, 0.05);
     let near = 1e9; for (const k of G.cars) if (k.siren && !k.dead) near = Math.min(near, distTo(k, G.cam));
     sirG.gain.setTargetAtTime(on && near < 900 ? 0.1 * (1 - near / 900) : 0, t, 0.1); sir.frequency.setTargetAtTime(Math.floor(G.t * 1.7) % 2 ? 610 : 820, t, 0.03);
-    rainG.gain.setTargetAtTime(c ? 0.015 : 0.035, t, 0.2);
+    rainG.gain.setTargetAtTime((c || G.room ? 0.015 : 0.035) * Math.min(1.5, Sky.rain), t, 0.2);
     if (station && on && c) musicTick();
   }
   return { init, play, update, nextStation() { station = (station + 1) % 3; step = 0; return STN[station]; } };

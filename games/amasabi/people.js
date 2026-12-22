@@ -21,7 +21,7 @@ function makePed(kind, x, y, o = {}) {
   if (kind === 'army') Object.assign(look, { top: '#5a6a3c', pants: '#444f30', hat: '#47552f' });
   if (kind === 'gang') Object.assign(look, { top: '#1f8a83', pants: '#23262b' });
   if (kind === 'boss') Object.assign(look, { top: '#e8e2d3', pants: '#e8e2d3', hair: '#0f0f12' });
-  if (kind === 'player') Object.assign(look, { top: '#f2c21a', pants: '#20242b', skin: '#e6bd98', hair: '#17141a' });
+  if (kind === 'player') Object.assign(look, { top: '#23262d', pants: '#20242b', skin: '#e6bd98', hair: '#17141a' });
   const hp = { civ: 45, cop: 80, swat: 160, army: 130, gang: 75, boss: 900, player: 100 }[kind];
   const p = Object.assign({ kind, x, y, a: rand(0, TAU), hp, maxHp: hp, look, miss: {}, st: 'walk', ph: rand(0, 9), sp: 0, cd: rand(0.3, 1), wound: 0, blood: 0, seed: irand(1, 999), stT: 0, foot: 0, vx: 0, vy: 0, scale: kind === 'boss' ? 1.3 : 1 }, o);
   if (!p.weapon) p.weapon = { cop: 'pistol', swat: 'smg', army: 'rifle', gang: chance(0.25) ? 'cleaver' : chance(0.3) ? 'smg' : 'pistol', boss: 'shotgun' }[kind] || 'fist';

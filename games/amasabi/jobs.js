@@ -31,7 +31,7 @@ const Crims = {
     if (d < 190) { driveTo(c, w.x, w.y, 0, dt); if (carSpeed(c) < 45) { for (let i = 0; i < 2; i++) { const q = toWorld(c, 4 - i * 10, (i % 2 ? 1 : -1) * (c.T.w / 2 + 12)), f = freeSpot(q.x, q.y, 8); spawnPed('cop', f.x, f.y, { quarry: w }); } c.cops = 0; c.driver = false; c.ai = 'none'; c.siren = false; c.lampOnly = true; } return; }
     roadTo(c, w, 270, dt);
   },
-  cuff(w, by) { w.cuffed = true; w.holder = by; w.cufT = 0; w.angry = false; w.up = false; w.st = 'post'; w.weapon = 'fist'; w.keep = true; Snd.play('click', w.x, w.y); },
+  cuff(w, by) { w.cuffed = true; w.holder = by; w.cufT = 0; w.angry = false; w.up = false; w.st = 'post'; w.weapon = 'fist'; w.keep = true; Snd.play('click', w.x, w.y); if (w.tip && by !== G.player) { G.money += 60; UI.toast('通報した人物が捕まった。謝礼 ¥60', 3500); } },
   /* 捕まった人は、連れていく警官のあとを歩く */
   held(p, dt) { const h = p.holder; p.cufT += dt; if (h && h !== G.player && !h.dead && distTo(p, h) > 17) steerTo(p, h.x, h.y, 88, dt); else movePed(p, 0, 0, 0, dt); if (p.cufT > 70) this.gone(p); },
   gone(w) { w.gone = true; if (w.foe) w.dead = true; },
@@ -75,12 +75,21 @@ const JOBS = {
 };
 const Jobs = {
   s: null, t: 5,
-  dress() { const L = G.player.look, u = (JOBS[G.job] || JOBS.none).look; Object.assign(L, { top: '#f2c21a', c2: null, hood: null, badge: 0 }, u || {}); },
+  dress() { const L = G.player.look, u = (JOBS[G.job] || JOBS.none).look; Look.apply(G.player); if (u) Object.assign(L, { scarf: null, badge: 0 }, u); },
   set(k, quiet) { this.clear(); G.job = k; this.t = 4; this.dress(); if (quiet) return; const J = JOBS[k], p = G.player; if (k === 'cop') { p.owned.pistol = true; p.ammo.pistol = Math.max(p.ammo.pistol || 0, 36); } if (J.car) this.ride(); saveGame(); UI.banner(J.n, k === 'none' ? '仕事を辞めた' : '今日から働く'); },
   ride() { const J = JOBS[G.job], p = G.player, q = nearLane(p, 0, 520); if (!J.car || !q) return; G.cars = G.cars.filter((c) => c === p.car || (!c.jobCar && (c.keep || hyp(c.x - q.x, c.y - q.y) > 70))); spawnCar(J.car, q.x, q.y, q.a, { keep: true, mine: true, jobCar: true, col: J.col }); UI.toast(`${CARS[J.car].name}を道に用意した`, 4000); },
   menu() {
     if (G.heat > 0 || G.jail || G.room) { UI.close && G.mode === 'menu' && UI.close(); UI.toast('いまは職を変えられない'); return; }
     UI.open('職業を選ぶ', (b) => { UI.p(b, `いまの職業は${JOBS[G.job].n}。いつでも変えられる。`); for (const k of Object.keys(JOBS)) UI.item(b, JOBS[k].n, k === G.job ? '現職' : null, JOBS[k].d, () => { UI.close(); this.set(k); }, k === G.job); if (JOBS[G.job].car) UI.item(b, '仕事の車をもう一度用意する', null, '', () => { UI.close(); this.ride(); }); UI.item(b, '戻る', null, '', () => UI.close()); });
+  },
+  /* 警察署の窓口 */
+  police(q) {
+    if (G.player.car) { UI.toast('車から降りて入る'); return; }
+    UI.open(q.name, (b) => {
+      UI.p(b, G.job === 'cop' ? '署長「無線が入ったら、黄色い矢印の先へ急げ。犯人に近づけば手錠をかけられる。」' : '署長「人手が足りない。前科は問わん。今日から働けるか？」');
+      if (G.job === 'cop') { UI.item(b, '仕事のパトカーを用意してもらう', null, '', () => { UI.close(); this.ride(); }); UI.item(b, '警官を辞める', null, '', () => { UI.close(); this.set('none'); }); } else UI.item(b, '警官になる', null, G.heat > 0 ? '追われたままではなれない' : '制服・拳銃・パトカーが支給される。犯人 1 人の逮捕で ¥300 から', () => { UI.close(); this.set('cop'); }, G.heat > 0);
+      UI.item(b, '自首する', null, '刑期は半分になる', () => { UI.close(); G.surrender = true; startEscort(); }); UI.item(b, '出る', null, '', () => UI.close());
+    });
   },
   clear() { const s = this.s; if (!s) return; if (s.k) s.k.keep = false; this.s = null; this.t = rand(6, 10); },
   fired() { if (G.job !== 'cop') return; this.set('none', true); UI.banner('懲戒免職', '警官の身分を失った', true); },
@@ -111,6 +120,7 @@ const Jobs = {
   acts(p) {
     const L = []; if (p.car || G.room) return L;
     if (G.job === 'cop') for (const k of G.peds) if ((k.wanted || (k.crook && k.crook.ph === 'flee')) && !k.dead && !k.cuffed && distTo(k, p) < 32) { L.push(['E', '手錠をかける', () => { Crims.cuff(k, p); const n = k.killer ? 450 : 300; G.money += n; G.stats.busts = (G.stats.busts || 0) + 1; Snd.play('cash'); UI.toast(`逮捕した。報奨金 ${yen(n)}。連行は応援のパトカーに任せる`, 4000); }]); break; }
+    if (G.job !== 'cop' && G.heat === 0) { const k = Phone.crook(); if (k && !k.tip && distTo(k, p) < 380 && los(p.x, p.y, k.x, k.y)) L.push(['P', '通報する', () => Phone.report(k)]); }
     if (G.job === 'medic' && this.s && distTo(this.s.k, p) < 32) { const k = this.s.k; L.push(['E', '手当てをする', () => doAct(2.4, '手当てをしている', () => { if (k.dead) return; k.patient = false; k.hp = k.maxHp; k.st = 'walk'; k.post = null; k.wn = undefined; G.money += 220; Snd.play('win'); UI.toast('助かった。報酬 ¥220'); this.clear(); })]); }
     return L;
   },
