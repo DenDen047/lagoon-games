@@ -35,24 +35,34 @@ function addHeat(n) {
   const before = G.heat; G.heatPts = clamp(G.heatPts + n, 0, 6.4);
   // 出所したあとに何人も殺した前科者は、最初から撃たれる
   if (G.record && G.since >= 3 && G.heatPts >= 1 && G.heatPts < 3) { G.heatPts = 3; UI.toast('前科者がまた殺した。警察は最初から撃ってくる', 4000); }
+  if (G.player) { const o = G.room ? G.room.poi : G.player.car || G.player; G.lastSeen = { x: o.x, y: o.y }; }
   G.heat = Math.min(6, Math.floor(G.heatPts)); G.unseen = 0;
   if (G.heat > before) { Snd.play('alert'); UI.toast(['', '警官が捕まえに来る', '警官が銃を抜いた。動くと撃たれる', '発砲許可が出た', '機動隊が出動した', '生死を問わず、の命令が出た', '軍が出動した'][G.heat]); }
 }
 function setHeat(n) { G.heatPts = n; G.heat = n; G.unseen = 0; }
 /* 罪は見られて初めて手配になる。警官ならすぐ、通行人は通報し終えたとき */
+/* 視界。向いている側の約 115 度だけが見え、壁や棚の向こうと背中側は見えない */
+const FOV = 1.0, LOUD = new Set(['bullet', 'pellet', 'boom']);   // 見えない所にいる相手が気づくのは、銃声と爆発だけ
+function canSee(p, o, range = 230) {
+  if (p.asleep || p.dead) return false; const d = distTo(p, o); if (d > range) return false;
+  return Math.abs(angDiff(p.a, Math.atan2(o.y - p.y, o.x - p.x))) < FOV && los(p.x, p.y, o.x, o.y);
+}
+/* 物音。聞こえた敵は音のほうを向き、見に来る */
+function noise(x, y, r) { for (const p of G.peds) if (!p.dead && p !== G.player && (p.foe || isLaw(p) || p.clerk || p.resident) && hyp(p.x - x, p.y - y) < r) { p.asleep = false; p.inv = { x, y, t: 5 }; p.alert = Math.max(p.alert || 0, 0.45); } }
 const isLaw = (p) => p.kind === 'cop' || p.kind === 'swat' || p.kind === 'army';
-function crime(x, y, sev) {
+function crime(x, y, sev, loud) {
+  const at = { x, y };
   const tgt = G.player;
   if (G.jail) { G.jail.t += 8; UI.toast('看守に見られた。刑期が延びた'); return; }
-  if (G.peds.some((p) => !p.dead && isLaw(p) && hyp(p.x - x, p.y - y) < 430) || G.cars.some((c) => c.cops && !c.dead && hyp(c.x - x, c.y - y) < 430)) { addHeat(sev); return; }
-  if (G.heat >= 3) { addHeat(sev * 0.35); return; }
+  if (G.peds.some((p) => !p.dead && isLaw(p) && hyp(p.x - x, p.y - y) < 430 && (loud || p.spotT > 0 || canSee(p, at, 430))) || G.cars.some((c) => c.cops && !c.dead && hyp(c.x - x, c.y - y) < 430 && (loud || (toLocal(c, x, y).x > 0 && los(c.x, c.y, x, y))))) { addHeat(sev); return; }
+  if (G.heat >= 3 && G.unseen < 4) { addHeat(sev * 0.35); return; }
   let w = null, m = 340;
-  for (const p of G.peds) { if (p.dead || p.kind !== 'civ' || p.report || p.wound || p.burn) continue; const d = hyp(p.x - x, p.y - y); if (d < m && d > 6) { m = d; w = p; } }
+  for (const p of G.peds) { if (p.dead || p.kind !== 'civ' || p.report || p.wound || p.burn) continue; const d = hyp(p.x - x, p.y - y); if (d < m && d > 6 && (loud || canSee(p, at, 340))) { m = d; w = p; } }
   if (w && tgt) w.report = { t: rand(4, 6.5), sev };
 }
-function scare(x, y, r) {
-  for (const p of G.peds) if (p.kind === 'civ' && !p.dead && hyp(p.x - x, p.y - y) < r) { if (p.st !== 'flee' && chance(0.3)) Snd.play('scream', p.x, p.y); p.st = 'flee'; p.stT = rand(5, 9); p.fx = x; p.fy = y; }
-  for (const c of G.cars) if (c.ai === 'traffic' && !c.panic && hyp(c.x - x, c.y - y) < r) c.panic = 6;
+function scare(x, y, r, quiet) {
+  for (const p of G.peds) if (p.kind === 'civ' && !p.dead && hyp(p.x - x, p.y - y) < r && (!quiet || canSee(p, { x, y }, r))) { if (p.st !== 'flee' && chance(0.3)) Snd.play('scream', p.x, p.y); p.st = 'flee'; p.stT = rand(5, 9); p.fx = x; p.fy = y; }
+  for (const c of G.cars) if (c.ai === 'traffic' && !c.panic && hyp(c.x - x, c.y - y) < r && (!quiet || toLocal(c, x, y).x > 0)) c.panic = 6;
 }
 
 /* ---------- ダメージ ---------- */
@@ -63,17 +73,20 @@ function hurtPed(p, dmg, o) {
     if (p.armor > 0 && o.type !== 'fire') { const a = Math.min(p.armor, dmg * 0.7); p.armor -= a; dmg -= a; }
     G.hurt = Math.min(1, G.hurt + dmg / 45); G.shake = Math.max(G.shake, 3);
   }
-  p.hp -= dmg;
+  if (p.ally && p.armor > 0 && o.type !== 'fire') { const a = Math.min(p.armor, dmg * 0.7); p.armor -= a; dmg -= a; }
+  p.hp -= dmg; p.asleep = false; const loud = LOUD.has(o.type);
   const ang = o.ang === undefined ? rand(0, TAU) : o.ang;
   if (o.type !== 'fire') { spray(p.x, p.y, ang, o.type === 'fist' ? 4 : clamp(dmg * 0.4, 5, 24)); Snd.play(o.type === 'fist' ? 'thud' : 'splat', p.x, p.y); p.vx += Math.cos(ang) * dmg * 1.4; p.vy += Math.sin(ang) * dmg * 1.4; }
-  if (o.by === G.player) {
-    if (p.kind === 'gang' || p.kind === 'boss') alertGang(p); else if (p.kind === 'army') { angerArmy(p); addHeat(0.6); } else crime(p.x, p.y, p.kind === 'civ' ? 0.5 : 1);
-    if (p.kind === 'civ') scare(p.x, p.y, 260);
+  if (o.by && o.by !== G.player && p !== G.player && !p.wanted && (p.kind === 'civ' || isLaw(p))) Crims.guilty(o.by, p.hp <= 0);
+  if (o.by === G.player && !p.wanted && !p.ally) {
+    if (p.kind === 'gang' || p.kind === 'boss') alertGang(p, loud); else if (p.kind === 'army') { angerArmy(p, loud); if (p.hp > 0 || loud) addHeat(0.6); } else { crime(p.x, p.y, p.kind === 'civ' ? 0.5 : 1, loud); if (isLaw(p) && p.hp > 0) { p.spotT = 3; addHeat(1); } }
+    if (p.kind === 'civ') { scare(p.x, p.y, 260, !loud); if (p.hp > 0) { p.st = 'flee'; p.stT = 8; p.fx = G.player.x; p.fy = G.player.y; } }
   }
   if (p.hp <= 0) killPed(p, ang, dmg, o);
-  else if (p.kind === 'civ' && (o.type === 'bullet' || o.type === 'cut') && p.hp < 22) { p.wound = 14; p.st = 'crawl'; p.report = null; }
+  else if (p.kind === 'civ' && !p.ally && !p.crook && (o.type === 'bullet' || o.type === 'cut') && p.hp < 22) { p.wound = 14; p.st = 'crawl'; p.report = null; }
 }
 function killPed(p, ang, dmg, o) {
+  const loud = LOUD.has(o.type);
   p.dead = true; p.deadT = 0; p.report = null; p.lie = ang + Math.PI; p.pose = [rand(-0.9, 0.9), rand(-0.9, 0.9), rand(-0.5, 0.5), rand(-0.5, 0.5)];
   const cut = (k, type) => { if (p.miss[k] || !G.gore) return; p.miss[k] = true; gib(p.x, p.y, type, ang, 190, p.look); spray(p.x, p.y, ang, 18, 0.9, 210); };
   let gone = false;
@@ -86,28 +99,31 @@ function killPed(p, ang, dmg, o) {
   else { spray(p.x, p.y, ang, 14); if (G.gore && !p.burn && !isWater(p.x, p.y)) G.pools.push({ x: p.x - Math.cos(ang) * 4, y: p.y - Math.sin(ang) * 4, r: 2, max: rand(14, 24), s: rand(0, 99) }); }
   if (p.burn) p.char = true;
   if (p === G.player) { playerDown('dead'); return; }
-  if (o.by === G.player) { G.stats.kills++; if (G.record && !p.foe) G.since++; if (p.kind === 'army') { angerArmy(p); addHeat(0.7); } if (p.kind === 'civ') crime(p.x, p.y, 0.8); if (p.kind === 'cop' || p.kind === 'swat') addHeat(0.5); }
-  scare(p.x, p.y, 280);
+  if (p.ally) UI.toast(`${p.name}が死んだ`, 4000);
+  if (o.by === G.player && p.wanted) { G.stats.kills++; if (G.job === 'cop') { G.money += 80; UI.toast('犯人は死んだ。生かして捕まえれば ¥300 だった', 3500); } }
+  else if (o.by === G.player) { G.stats.kills++; if (G.record && !p.foe) G.since++; if (p.kind === 'army' && loud) { angerArmy(p, loud); addHeat(0.7); } if (p.kind === 'civ') crime(p.x, p.y, 0.8, loud); if ((p.kind === 'cop' || p.kind === 'swat') && (loud || G.heat > 0)) addHeat(0.5); }
+  scare(p.x, p.y, 280, !loud);
   if (chance(p.kind === 'civ' ? 0.6 : 0.8)) G.pickups.push({ t: 'cash', n: irand(8, p.kind === 'civ' ? 60 : 130), x: p.x + rand(-9, 9), y: p.y + rand(-9, 9), life: 40 });
   if (WEAPONS[p.weapon].pack && p.weapon !== 'molotov' && chance(0.6)) G.pickups.push({ t: 'ammo', w: p.weapon, n: Math.ceil(WEAPONS[p.weapon].pack * 0.35), x: p.x + rand(-12, 12), y: p.y + rand(-12, 12), life: 40 });
 }
-function angerArmy(p) { for (const q of G.peds) if (q.kind === 'army' && !q.dead && distTo(p, q) < 700) q.angry = true; }
-function alertGang(p) { for (const q of G.peds) if ((q.kind === 'gang' || q.kind === 'boss') && !q.dead && distTo(p, q) < 420) q.angry = true; }
+function angerArmy(p, loud = true) { for (const q of G.peds) if (q.kind === 'army' && !q.dead && (q === p || (distTo(p, q) < 700 && (loud || canSee(q, p, 260))))) q.angry = true; }
+function alertGang(p, loud = true) { for (const q of G.peds) if ((q.kind === 'gang' || q.kind === 'boss') && !q.dead && (q === p || (distTo(p, q) < 420 && (loud || canSee(q, p, 260))))) q.angry = true; }
 
 /* ---------- 攻撃 ---------- */
 function fire(p, aim, from) {
   const w = WEAPONS[p.weapon]; if (p.cd > 0) return false;
   const isP = p === G.player;
   if (isP && w.pack) { if ((p.ammo[p.weapon] || 0) <= 0) { Snd.play('click'); p.cd = 0.3; if (!w.thrown) UI.toast('弾切れ'); return false; } p.ammo[p.weapon]--; }
-  p.cd = w.rate * (isP ? 1 : p.kind === 'boss' ? 1.3 : w.auto ? 1.6 : 3.2); p.atk = 0.18; Snd.play(w.snd, p.x, p.y);
+  p.cd = w.rate * (isP ? 1 : p.ally ? 2 : p.kind === 'boss' ? 1.3 : w.auto ? 1.6 : 3.2); p.atk = 0.18; Snd.play(w.snd, p.x, p.y);
   const sx = from ? from.x : p.x, sy = from ? from.y : p.y;
   if (w.melee) {
     p.swing = 0.2;
     for (const q of G.peds) {
       if (q === p || q.dead || q.car || (q === G.player && G.player.car)) continue;
       const d = distTo(p, q); if (d > w.melee + 6 * q.scale || Math.abs(angDiff(aim, Math.atan2(q.y - p.y, q.x - p.x))) > 0.95) continue;
-      if (!isP && q !== G.player) continue;
-      hurtPed(q, w.dmg * (isP ? 1 : 0.35), { type: w.cut ? 'cut' : 'fist', ang: aim, by: p }); if (!w.cut) break;
+      if (isP ? q.ally : q !== (p.ally ? p.tgt : G.player)) continue;
+      const back = isP && !q.angry && !(q.spotT > 0) && !canSee(q, p); if (back && (q.foe || isLaw(q))) UI.toast('不意打ち', 1000);
+      hurtPed(q, w.dmg * (isP ? (back ? 4 : 1) : p.ally ? 0.7 : 0.35), { type: w.cut ? 'cut' : 'fist', ang: aim, by: p }); if (!w.cut) break;
     }
     if (isP) for (const c of G.cars) if (distTo(p, c) < 40 && !c.dead) { hurtCar(c, w.dmg * 0.15, p); Snd.play('thud', c.x, c.y); break; }
     return true;
@@ -119,14 +135,15 @@ function fire(p, aim, from) {
   }
   for (let i = 0; i < w.n; i++) {
     const err = w.spread * (isP ? (G.slow ? 0.35 : 1) : 2.1), a = aim + rand(-err, err), v = w.spd * rand(0.92, 1.06);
-    G.bullets.push({ t: 'b', x: sx + Math.cos(aim) * 13, y: sy + Math.sin(aim) * 13, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: w.len, max: w.len, dmg: w.dmg * (isP ? 1 : 0.36), by: p, skip: p.car || null, pel: w.n > 1 });
+    G.bullets.push({ t: 'b', x: sx + Math.cos(aim) * 13, y: sy + Math.sin(aim) * 13, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: w.len, max: w.len, dmg: w.dmg * (isP ? 1 : p.ally ? 0.6 : 0.36), by: p, skip: p.car || null, pel: w.n > 1 });
   }
   G.parts.push({ t: 'flash', x: sx + Math.cos(aim) * 17, y: sy + Math.sin(aim) * 17, z: 0, vx: 0, vy: 0, a: aim, r: w.n > 1 ? 15 : 10, life: 0.05, c: '#ffe2a0' });
   const ca = aim + 1.9; G.parts.push({ t: 'shell', x: sx, y: sy, z: 0, vx: Math.cos(ca) * 50, vy: Math.sin(ca) * 50, r: 1, life: 1.2, c: '#d9a441' });
-  if (isP) { G.shake = Math.max(G.shake, w.kick); scare(p.x, p.y, 330); if (!p.noiseT || G.t > p.noiseT) { p.noiseT = G.t + 2; crime(p.x, p.y, 0.35); } }
+  if (isP) { G.shake = Math.max(G.shake, w.kick); scare(p.x, p.y, 330); noise(p.x, p.y, 380); if (!p.noiseT || G.t > p.noiseT) { p.noiseT = G.t + 2; crime(p.x, p.y, 0.35, true); } }
   return true;
 }
-const friendly = (a, b) => a !== G.player && b !== G.player && ((a.kind === 'gang' || a.kind === 'boss') === (b.kind === 'gang' || b.kind === 'boss'));
+const friendly = (a, b) => { if (!a) return false; if (a === G.player || a.ally) return !!b.ally || (a.ally && (b === G.player || (b.kind === 'civ' && !b.crook))); if (b.ally) return false; if (a.wanted || b.wanted) return !!(a.wanted && b.wanted); return sameSide(a, b); };
+const sameSide = (a, b) => a !== G.player && b !== G.player && ((a.kind === 'gang' || a.kind === 'boss') === (b.kind === 'gang' || b.kind === 'boss'));
 function updateBullets(dt) {
   for (const b of G.bullets) {
     b.life -= dt;
@@ -210,14 +227,21 @@ function walkAlong(p, dt, sp = 38) {
   if (hyp(n.x + p.off - p.x, n.y + p.off - p.y) < 12) { const o = n.links.filter((l) => l !== p.wp); p.wp = p.wn; p.wn = o.length ? pick(o) : n.links[0]; }
   const t = World.walk[p.wn]; steerTo(p, t.x + p.off, t.y + p.off, sp, dt);
 }
+/* 見張りはときどき別の方向へ向き直る */
+function lookAround(p, dt) { p.lkT = (p.lkT === undefined ? rand(1, 4) : p.lkT) - dt; if (p.lkT <= 0 || p.lkA === undefined) { p.lkT = rand(2.5, 5.5); p.lkA = p.a + rand(-2.2, 2.2); } p.a += angDiff(p.a, p.lkA) * Math.min(1, dt * 2.4); movePed(p, 0, 0, 0, dt); }
 function updatePed(p, dt) {
   p.cd -= dt; p.atk = Math.max(0, (p.atk || 0) - dt); p.swing = Math.max(0, (p.swing || 0) - dt);
   const pl = G.player, d = distTo(p, pl);
   if (p.report) { p.report.t -= dt; if (p.report.t <= 0) { addHeat(p.report.sev); p.report = null; } }
   if (p.burn) { p.stT -= dt; if (p.stT <= 0) { p.stT = rand(0.3, 0.8); p.dir = rand(0, TAU); } p.a = p.dir; movePed(p, Math.cos(p.dir), Math.sin(p.dir), 125, dt); if (chance(dt * 14)) G.parts.push({ t: 'fire', x: p.x, y: p.y, z: 6, vx: rand(-12, 12), vy: rand(-30, -8), r: rand(4, 9), life: 0.5, max: 0.5 }); hurtPed(p, 20 * dt, { type: 'fire', by: p.burn }); return; }
+  if (p.cuffed) { Crims.held(p, dt); return; }
+  if (p.patient) { movePed(p, 0, 0, 0, dt); return; }
+  if (p.ally) { Crew.ai(p, dt); return; }
   if (p.st === 'crawl') { p.wound -= dt; const ox = p.x, oy = p.y; p.a = Math.atan2(p.y - pl.y, p.x - pl.x); movePed(p, Math.cos(p.a), Math.sin(p.a), 9, dt); if (G.gore && chance(dt * 14)) bloodStreak(ox, oy, p.x - Math.cos(p.a) * 6, p.y - Math.sin(p.a) * 6, 5, 0.5); if (p.wound <= 0) hurtPed(p, 99, { type: 'fire', by: null }); return; }
   if (p.kind === 'civ') {
     if (dodgeCar(p, dt)) return;
+    if (p.crook) { Crims.crook(p, dt); return; }
+    if (p.clerk || p.resident) { if (indoorPed(p, dt)) return; }
     if (p.post && p.st !== 'flee') { if (distTo(p, p.post) > 30) steerTo(p, p.post.x, p.post.y, 36, dt); else movePed(p, 0, 0, 0, dt); return; }
     if (p.st === 'flee') { p.stT -= dt; if (p.stT <= 0) { p.st = 'walk'; p.wn = undefined; } const a = Math.atan2(p.y - p.fy, p.x - p.fx) + Math.sin(p.seed + G.t * 1.4) * 0.5; steerTo(p, p.x + Math.cos(a) * 80, p.y + Math.sin(a) * 80, p.report ? 85 : 112, dt); }
     else walkAlong(p, dt, 34 + p.seed % 12);
@@ -225,16 +249,29 @@ function updatePed(p, dt) {
   }
   const law = isLaw(p), army = p.kind === 'army';
   if (army && G.heat === 0 && G.baseT < 5) p.angry = false;
-  const hostile = !pl.dead && G.mode !== 'dead' && (army ? G.heat >= 6 || p.angry : law ? G.heat > 0 : p.angry || (p.foe && d < 270 && los(p.x, p.y, pl.x, pl.y)));
+  p.spotT = Math.max(0, (p.spotT || 0) - dt);
+  if (law && G.heat > 0 && !pl.dead && (canSee(p, pl, 420) || (p.spotT > 0 && d < 440 && los(p.x, p.y, pl.x, pl.y)))) { p.spotT = 2.5; G.unseen = 0; G.lastSeen = { x: pl.x, y: pl.y }; }
+  const inBase = army && !p.angry && pl.x > World.base.x && pl.x < World.base.x + World.base.w && pl.y > World.base.y && pl.y < World.base.y + World.base.h;
+  if ((p.foe && !p.angry && !law) || inBase) {       // 見つかるまでに少し間がある。近いほど早い
+    if (!pl.dead && canSee(p, pl)) p.alert = (p.alert || 0) + dt * (d < 80 ? 4 : 2.3 - d / 180); else p.alert = Math.max(0, (p.alert || 0) - dt * 0.25);
+    if (p.alert >= 1) { p.angry = true; Snd.play('alert', p.x, p.y); if (inBase) { angerArmy(p); if (G.heat < 5) addHeat(5 - G.heatPts); } else for (const q of G.peds) if (q.foe && q !== p && distTo(p, q) < 130) q.angry = true; }
+  }
+  if (p.inv) { p.inv.t -= dt; if (p.inv.t <= 0) p.inv = null; }
+  p.aimT = Math.max(0, (p.aimT || 0) - dt); if (law && !army && p.quarry && !(G.heat > 0 && p.spotT > 0) && Crims.cop(p, dt)) return;
+  const hostile = !pl.dead && G.mode !== 'dead' && (army ? G.heat >= 6 || p.angry : law ? G.heat > 0 : p.angry);
   if (!hostile) {
-    if (law) { if (p.post) { if (distTo(p, p.post) > 26) steerTo(p, p.post.x, p.post.y, 55, dt); else { p.a += Math.sin(G.t * 0.6 + p.seed) * dt * 0.7; movePed(p, 0, 0, 0, dt); } } else if (!dodgeCar(p, dt)) walkAlong(p, dt); if (!army && !G.jail && d < 170 && !pl.car && pl.blood > 0.35 && !pl.dead && los(p.x, p.y, pl.x, pl.y)) { UI.toast('返り血を警官に見られた'); addHeat(1 - G.heatPts); } }
-    else if (p.post) { if (distTo(p, p.post) > 26) steerTo(p, p.post.x, p.post.y, 45, dt); else { p.a += Math.sin(G.t * 0.7 + p.seed) * dt * 0.8; movePed(p, 0, 0, 0, dt); } }
+    if (p.inv && !G.jail) { if (hyp(p.inv.x - p.x, p.inv.y - p.y) > 40 && p.inv.t < 4.4) steerTo(p, p.inv.x, p.inv.y, 62, dt); else { p.a += angDiff(p.a, Math.atan2(p.inv.y - p.y, p.inv.x - p.x)) * Math.min(1, dt * 7); movePed(p, 0, 0, 0, dt); } return; }
+    if (law) { if (p.post) { if (distTo(p, p.post) > 26) steerTo(p, p.post.x, p.post.y, 55, dt); else lookAround(p, dt); } else if (!dodgeCar(p, dt)) walkAlong(p, dt); if (!army && !G.jail && d < 170 && !pl.car && pl.blood > 0.35 && !pl.dead && canSee(p, pl, 170)) { UI.toast('返り血を警官に見られた'); addHeat(1 - G.heatPts); } }
+    else if (p.post) { if (distTo(p, p.post) > 26) steerTo(p, p.post.x, p.post.y, 45, dt); else lookAround(p, dt); }
     else walkAlong(p, dt);
     return;
   }
   if (!law) p.angry = true;
-  const see = d < 440 && los(p.x, p.y, pl.x, pl.y), w = WEAPONS[p.weapon], ta = Math.atan2(pl.y - p.y, pl.x - p.x);
-  if (law && see) G.unseen = 0;
+  const see = d < 440 && (!law || p.spotT > 0) && los(p.x, p.y, pl.x, pl.y), w = WEAPONS[p.weapon], ta = Math.atan2(pl.y - p.y, pl.x - p.x);
+  if (law && !see) {      // 見失ったら、最後に見た場所のまわりを探す
+    p.sT = (p.sT || 0) - dt; if (!p.sq || p.sT <= 0 || hyp(p.sq.x - p.x, p.sq.y - p.y) < 16) { const o = G.lastSeen || pl, r = Math.min(260, 20 + G.unseen * 26); p.sq = freeSpot(o.x + rand(-r, r), o.y + rand(-r, r), 8); p.sT = 5; }
+    steerTo(p, p.sq.x, p.sq.y, G.unseen < 3 ? 122 : 74, dt); return;
+  }
   if (law && G.heat === 1) {              // 手配1は捕まえに来る
     if (d < 26 && !(pl.car && hyp(pl.car.vx, pl.car.vy) > 40)) { G.arrest += dt * 1.6; p.a = ta; movePed(p, 0, 0, 0, dt); } else steerTo(p, pl.x, pl.y, 132, dt);
     return;

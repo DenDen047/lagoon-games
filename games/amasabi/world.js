@@ -17,7 +17,7 @@ const MERGE = [
   { i: 8, j: 0, w: 1, h: 2, kind: 'field' }, { i: 9, j: 0, w: 1, h: 1, kind: 'field' }, { i: 10, j: 0, w: 1, h: 2, kind: 'field' },
   { i: 9, j: 1, w: 1, h: 1, kind: 'prison' }, { i: 8, j: 2, w: 1, h: 1, kind: 'field' }, { i: 9, j: 2, w: 1, h: 1, kind: 'field' },
   { i: 8, j: 3, w: 1, h: 2, kind: 'field' }, { i: 9, j: 3, w: 1, h: 1, kind: 'village' }, { i: 10, j: 2, w: 1, h: 3, kind: 'forest' },
-  { i: 9, j: 4, w: 1, h: 3, kind: 'field' }, { i: 8, j: 5, w: 1, h: 2, kind: 'field' }, { i: 10, j: 5, w: 1, h: 2, kind: 'base' },
+  { i: 7, j: 4, w: 1, h: 1, kind: 'dealer' }, { i: 9, j: 4, w: 1, h: 3, kind: 'field' }, { i: 8, j: 5, w: 1, h: 2, kind: 'field' }, { i: 10, j: 5, w: 1, h: 2, kind: 'base' },
 ];
 const RURAL_X = 5960;
 const isRural = (k) => k === 'field' || k === 'village' || k === 'forest' || k === 'prison' || k === 'base';
@@ -30,7 +30,8 @@ const ISLE = { x: 3300, y: 6830, rx: 400, ry: 300 };
 const NEON = ['#ff3b6b', '#35e0ff', '#ffc531', '#7dff6a', '#c46bff', '#ff7a2f'];
 const SIGNS = ['酒', '質', '湯', '薬', '麻雀', '寿司', 'スナック', '占い', '深夜喫茶', 'おでん', '電気', '金融', 'ビリヤード', '焼鳥', '宿', '古着'];
 
-const World = { solids: [], blocks: [], trees: [], lamps: [], puddles: [], parking: [], walk: [], pois: [], deco: [], grid: new Map(), nodes: [], neons: [], labels: [], loot: [], posts: [] };
+const World = { solids: [], blocks: [], trees: [], lamps: [], puddles: [], parking: [], walk: [], pois: [], deco: [], grid: new Map(), nodes: [], neons: [], labels: [], loot: [], posts: [], rooms: {}, vends: [], staff: [] };
+const ROOM_X = 13600, RMW = 440, RMH = 300;   // 店や家の中は、地図の外に置いた部屋
 const GC = 160;
 
 (function build() {
@@ -184,6 +185,16 @@ const GC = 160;
     World.labels.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, icon: '軍', col: '#a9c47a' });
   }
 
+  /* 中古車店。鍵のかかった車が並ぶ */
+  function dealer(r) {
+    World.deco.push({ t: 'yard', ...r }); World.dealer = r;
+    solid(r.x + 20, r.y + 20, 190, 110, 32, 'bldg', { col: '#8a6a5a', seed: 41, dist: 'office' });
+    World.neons.push({ x: r.x + 115, y: r.y + 140, z: 30, text: '中古車', col: '#ffc531', owner: null });
+    const T = ['sports', 'sedan', 'kei', 'van', 'sports', 'taxi', 'sedan', 'truck'];
+    T.forEach((type, k) => World.parking.push({ x: r.x + 70 + (k % 4) * ((r.w - 140) / 3), y: r.y + (k < 4 ? 210 : 330), a: Math.PI / 2, k: k * 2, type, sale: true }));
+    for (let k = 0; k < 4; k++) World.lamps.push({ x: r.x + 70 + k * ((r.w - 140) / 3), y: r.y + 270 });
+    World.staff.push({ x: r.x + 230, y: r.y + 150 });
+  }
   const done = new Set();
   for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) {
     const m = owner[i + ',' + j] || { i, j, w: 1, h: 1 };
@@ -194,11 +205,12 @@ const GC = 160;
       const blk = { x: a, y: y0, w: b - a, h: y1 - y0, i: m.i, j: m.j, half: k, kind: m.kind || kindOf(m.i, m.j) };
       World.blocks.push(blk);
       const lot = { x: a + SW, y: y0 + SW, w: b - a - SW * 2, h: y1 - y0 - SW * 2 };
-      if (blk.kind === 'park') park(lot); else if (blk.kind === 'yard') yard(lot); else if (blk.kind === 'market') market(lot); else if (blk.kind === 'field') field(lot); else if (blk.kind === 'forest') field(lot, true); else if (blk.kind === 'prison') prison(lot); else if (blk.kind === 'base') armyBase(lot); else lots(lot, blk.kind === 'village' ? 'home' : blk.kind);
+      if (blk.kind === 'park') park(lot); else if (blk.kind === 'yard') yard(lot); else if (blk.kind === 'market') market(lot); else if (blk.kind === 'field') field(lot); else if (blk.kind === 'forest') field(lot, true); else if (blk.kind === 'prison') prison(lot); else if (blk.kind === 'base') armyBase(lot); else if (blk.kind === 'dealer') dealer(lot); else lots(lot, blk.kind === 'village' ? 'home' : blk.kind);
       // 街灯
       const lampGap = isRural(blk.kind) ? 620 : 230;
       for (let x = a + 70; x < b - 30; x += lampGap) World.lamps.push({ x, y: y0 + 5 }, { x: x + 60, y: y1 - 5 });
       for (let y = y0 + 130; y < y1 - 60; y += lampGap) World.lamps.push({ x: a + 5, y }, { x: b - 5, y: y + 50 });
+      if (['neon', 'office', 'home', 'port', 'village'].includes(blk.kind) && R() < 0.7) { const x = a + (b - a) * rr(0.2, 0.8); solid(x - 9, y0 + 21, 18, 11, 17, 'vend', { col: rp(['#c23a3a', '#2f6fa8', '#e6e2d6']) }); World.vends.push({ x, y: y0 + 16, next: 0 }); World.lamps.push({ x, y: y0 + 17, small: true }); }
       // 歩道の角
       const c = [[a + 14, y0 + 14], [b - 14, y0 + 14], [b - 14, y1 - 14], [a + 14, y1 - 14]];
       const base = World.walk.length;
@@ -260,6 +272,29 @@ const GC = 160;
   World.lamps.push({ x: ISLE.x + 146, y: ISLE.y + 14 }, { x: ISLE.x - 130, y: ISLE.y + 66 }); World.labels.push({ x: ISLE.x, y: ISLE.y + 110, icon: '島', col: '#e8dca8' });
   for (let k = 0; k < 26; k++) { const a = rr(0, TAU), d = rr(0.45, 0.85), x = ISLE.x + Math.cos(a) * ISLE.rx * d, y = ISLE.y + Math.sin(a) * ISLE.ry * d; if (Math.abs(x - ISLE.x) > 60) World.trees.push({ x, y, r: rr(16, 27), c: Math.floor(R() * 2) }); }
   World.loot.push({ t: 'cash', n: 1500, x: ISLE.x + 146, y: ISLE.y + 40 }, { t: 'ammo', w: 'shotgun', n: 24, x: ISLE.x + 180, y: ISLE.y + 44 });
+  poi('mart', '深夜商店', '店', '#8fe3a0', 4, 1, 0.5); poi('mart', '深夜商店 坂上店', '店', '#8fe3a0', 6, 1, 0.45); poi('mart', '深夜商店 港店', '店', '#8fe3a0', 1, 4, 0.5);
+  poi('pawn', '質屋「三日月」', '質', '#e0b0ff', 3, 1, 0.5); poi('pawn', '質屋「五光」', '質', '#e0b0ff', 6, 4, 0.5);
+  poi('work', '職業紹介所', '職', '#ffd0e0', 2, 0, 0.5); poi('work', '職業紹介所 東窓口', '職', '#ffd0e0', 7, 2, 0.5);
+  poi('dealer', '中古車店', '車', '#ffc531', 7, 4, 0.5);
+  [[5, 1, 0.3], [6, 2, 0.6], [7, 1, 0.5], [0, 1, 0.5], [0, 0, 0.6], [5, 6, 0.5], [9, 3, 0.15]].forEach(([i, j, t]) => poi('house', '民家', '戸', '#9aa4b0', i, j, t));
+  [[8, 0], [8, 3], [9, 2]].forEach(([i, j]) => poi('farm', '農家の手伝い', '畑', '#a9d66b', i, j, 0.5));
+  PIERS.forEach((p, i) => World.pois.push({ id: 'fish', name: '釣りをする', icon: '釣', col: '#7fd0e8', x: p.w > p.h ? p.x + p.w - 30 : p.x + p.w / 2, y: p.w > p.h ? p.y + p.h / 2 : i === 1 || i === 4 ? p.y + 30 : p.y + p.h - 30 }));
+  /* 部屋の中。棚は視線をさえぎる高さ、カウンターは低い */
+  ['gun', 'food', 'mart', 'pawn', 'house'].forEach((type, n) => {
+    const X = ROOM_X + n * 700, Y = 1000, q = { type, x: X, y: Y, w: RMW, h: RMH, slots: [], door: { x: X + 200, y: Y + RMH - 26 } }; World.rooms[type] = q;
+    const wc = { gun: '#6a5a4a', food: '#9a7a55', mart: '#7f958c', pawn: '#6c5a7c', house: '#8f8470' }[type]; q.floor = { gun: '#8a7a66', food: '#b59a74', mart: '#c9cfca', pawn: '#8c7c94', house: '#b39a72' }[type];
+    solid(X, Y, RMW, 10, 34, 'wall', { col: wc }); solid(X, Y + RMH - 10, RMW, 10, 34, 'wall', { col: wc }); solid(X, Y, 10, RMH, 34, 'wall', { col: wc }); solid(X + RMW - 10, Y, 10, RMH, 34, 'wall', { col: wc });
+    if (type === 'house') {
+      solid(X + 230, Y + 10, 8, 105, 30, 'wall', { col: wc }); solid(X + 230, Y + 185, 8, 105, 30, 'wall', { col: wc });
+      solid(X + 310, Y + 24, 100, 58, 10, 'bed', { col: '#7f9ab5' }); solid(X + 40, Y + 30, 96, 28, 24, 'shelf', { col: '#7a5a3a' }); solid(X + 80, Y + 130, 70, 44, 12, 'crate', { col: '#8f6b42' }); solid(X + 390, Y + 190, 30, 70, 24, 'shelf', { col: '#7a5a3a' });
+      q.slots = [[62, 44], [112, 44], [100, 152], [132, 152], [405, 208], [405, 242]].map(([x, y]) => ({ x: X + x, y: Y + y })); q.bed = { x: X + 360, y: Y + 52 }; q.path = [[300, 140], [190, 100], [50, 110], [60, 230], [190, 220], [330, 220]].map(([x, y]) => ({ x: X + x, y: Y + y }));
+      q.door = { x: X + 160, y: Y + RMH - 26 };
+    } else {
+      solid(X + 330, Y + 40, 18, 130, 13, 'counter', { col: '#8f6b42' }); q.clerk = { x: X + 385, y: Y + 105 }; q.counter = { x: X + 312, y: Y + 105 };
+      for (let k = 0; k < 3; k++) { solid(X + 40, Y + 44 + k * 72, 220, 20, 24, 'shelf', { col: type === 'mart' ? '#d5dad6' : '#8a6a48' }); for (let i = 0; i < 5; i++) q.slots.push({ x: X + 62 + i * 44, y: Y + 54 + k * 72 }); }
+      q.path = [[290, 80], [60, 96], [150, 168], [290, 240], [60, 240]].map(([x, y]) => ({ x: X + x, y: Y + y }));
+    }
+  });
   poi('scrap', '解体屋', '解', '#b9b3a5', 0, 4, 0.5);
 
   World.solids.forEach((s) => {
@@ -270,6 +305,7 @@ const GC = 160;
 })();
 
 function isWater(x, y) {
+  if (x > ROOM_X - 100) return false;
   for (const p of PIERS) if (x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h) return false;
   if (y > H && ((x - ISLE.x) / ISLE.rx) ** 2 + ((y - ISLE.y) / ISLE.ry) ** 2 < 1) return false;
   if (x < COAST || y < COAST || x > W - COAST || y > H - COAST) return true;

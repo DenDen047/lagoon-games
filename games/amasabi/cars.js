@@ -39,12 +39,12 @@ function wreck(c) {
   if (had) { const p = G.player; p.car = null; p.armor = 0; hurtPed(p, 999, { type: 'boom', ang: rand(0, TAU), by }); }
   if (drv) { const p = makePed(c.cops ? crewOf(c) : 'civ', c.x, c.y); killPed(p, rand(0, TAU), 200, { type: 'boom', by }); }
   if (vip) vip.dead = true;
-  if (by === G.player) crime(c.x, c.y, 0.8);
+  if (by === G.player) crime(c.x, c.y, 0.8, true);
 }
 function shootDriver(c, ang) {
   if (c.vip) { hurtCar(c, 14, G.player); return; }
   c.driver = false; c.ai = 'none'; c.corpse = true; c.blood = Math.max(c.blood, 0.4); c.glassBlood = true; c.cops = 0; c.siren = false;
-  spray(c.x, c.y, ang, 20, 0.5, 230); Snd.play('splat', c.x, c.y); G.stats.kills++; crime(c.x, c.y, 0.8);
+  spray(c.x, c.y, ang, 20, 0.5, 230); Snd.play('splat', c.x, c.y); G.stats.kills++; crime(c.x, c.y, 0.8, true);
 }
 const crewOf = (c) => c.type === 'swat' ? 'swat' : c.type === 'atruck' || c.type === 'tank' || c.type === 'jeep' ? 'army' : 'cop';
 function ejectDriver(c, thrown) {
@@ -118,6 +118,7 @@ function runOver(c) {
   const sp = carSpeed(c); if (sp < 40) return;
   for (const p of G.peds) {
     if (p.gone || (p === G.player && p.car) || Math.abs(p.x - c.x) > 50 || Math.abs(p.y - c.y) > 50) continue;
+    if (p.ally && c === G.player.car) continue;
     const l = toLocal(c, p.x, p.y); if (Math.abs(l.x) > c.T.l / 2 + 5 || Math.abs(l.y) > c.T.w / 2 + 4) continue;
     if (p.dead) { if (!p.sq || G.t > p.sq) { p.sq = G.t + 0.6; spray(p.x, p.y, Math.atan2(c.vy, c.vx), 14, 1.2, 150); Snd.play('splat', p.x, p.y); c.tire = 1.6; if (G.gore) for (let i = 0; i < 2; i++) gib(p.x, p.y, 'meat', Math.atan2(c.vy, c.vx), 110, p.look); } continue; }
     const ai = c !== G.player.car && c.driver, side = ai && l.x < c.T.l * 0.3;   // 横腹に触れた人は、はねずに押しのける
@@ -128,6 +129,7 @@ function runOver(c) {
     p.hitT = G.t + 0.4; const by = c === G.player.car ? G.player : null, a = Math.atan2(c.vy, c.vx);
     hurtPed(p, sp * 0.42 * Math.min(1.5, c.T.m), { type: 'car', ang: a + rand(-0.3, 0.3), by });
     if (!p.dead) { p.vx = c.vx * 1.2; p.vy = c.vy * 1.2; } else if (!p.gone) { p.x += c.vx * 0.09; p.y += c.vy * 0.09; }
+    if (ai) Crims.hitRun(c);
     c.blood = Math.min(1, c.blood + 0.3); c.tire = 1.4; if (c === G.player.car) G.shake = Math.max(G.shake, 5);
   }
 }
@@ -197,16 +199,26 @@ function shell(c, a, by) {
   const x = c.x + Math.cos(a) * 52, y = c.y + Math.sin(a) * 52; G.bullets.push({ t: 'shell', x, y, vx: Math.cos(a) * 720, vy: Math.sin(a) * 720, life: 0.75, max: 0.75, by, skip: c });
   G.parts.push({ t: 'flash', x, y, z: 0, vx: 0, vy: 0, a, r: 26, life: 0.08, c: '#ffe2a0' }); Snd.play('shotgun', x, y); c.vx -= Math.cos(a) * 35; c.vy -= Math.sin(a) * 35;
 }
+/* 目的地まで道なりに走る。次に通る交差点を覚えておき、行ったり来たりしない */
+function roadTo(c, t, sp, dt) {
+  const b = nearestNode(t.x, t.y); if (!c.rn || c.rb !== b.id) { const a = nearestNode(c.x, c.y), n = nextNode(a, b); c.rn = a !== n && distTo(c, n) < distTo(a, n) ? n : a; c.rb = b.id; c.ra = false; }
+  if (distTo(c, c.rn) < 90) { if (c.rn === b) c.ra = true; else c.rn = nextNode(c.rn, b); }
+  const q = c.ra ? t : c.rn; driveTo(c, q.x, q.y, distTo(c, q) < 240 ? Math.min(sp, 210) : sp, dt);
+}
 function copAI(c, dt) {
-  const p = G.player, t = p.car || p, d = distTo(c, t); c.siren = c.type !== 'atruck' && c.type !== 'tank';
+  const p = G.player; let t = p.car || p; const front = toLocal(c, t.x, t.y);
+  const spot = distTo(c, t) < 460 && Math.abs(Math.atan2(front.y, front.x)) < 1.35 && los(c.x, c.y, t.x, t.y); if (spot) { G.unseen = 0; G.lastSeen = { x: t.x, y: t.y }; }
+  if (G.unseen > 2.5 && G.lastSeen) { c.sT = (c.sT || 0) - dt; if (!c.sq || c.sT <= 0) { c.sT = 7; const n = nearestNode(G.lastSeen.x, G.lastSeen.y); c.sq = G.unseen < 5 ? { ...G.lastSeen } : World.nodes[pick(n.links)]; } t = { x: c.sq.x, y: c.sq.y, ghost: true }; }
+  const d = distTo(c, t); c.siren = c.type !== 'atruck' && c.type !== 'tank';
   if (c.T.boat || c.type === 'tank') {        // 警備艇と戦車は乗ったまま撃つ
     if (G.heat === 0) { c.thr = 0; c.siren = false; return; }
-    const sight = d < 430 && los(c.x, c.y, t.x, t.y); if (sight) G.unseen = 0; driveTo(c, t.x, t.y, d < 170 ? 0 : c.T.max, dt); c.gun = (c.gun || 2) - dt;
+    const sight = d < 430 && los(c.x, c.y, t.x, t.y); driveTo(c, t.x, t.y, d < 170 ? 0 : c.T.max, dt); c.gun = (c.gun || 2) - dt;
     if (sight && c.gun <= 0) { const a = Math.atan2(t.y - c.y, t.x - c.x) + rand(-0.09, 0.09); c.turret = a; if (c.type === 'tank') { shell(c, a, null); c.gun = 4.2; } else { c.gun = 0.5; const by = c.gunner || (c.gunner = makePed('cop', c.x, c.y)); by.x = c.x; by.y = c.y; G.bullets.push({ t: 'b', x: c.x, y: c.y, vx: Math.cos(a) * 1000, vy: Math.sin(a) * 1000, life: 0.5, max: 0.5, dmg: 14, by, skip: c }); Snd.play('pistol', c.x, c.y); } }
     return;
   }
   if (G.heat === 0) { c.ai = 'traffic'; c.siren = false; const n = nearestNode(c.x, c.y); c.from = n.id; c.to = pick(n.links); laneStart(c); return; }
-  const see = d < 460 && los(c.x, c.y, t.x, t.y); if (see) G.unseen = 0;
+  if (t.ghost) { if (d < 130) c.sT = 0; roadTo(c, t, 190, dt); return; }
+  const see = spot;
   const ts = p.car ? carSpeed(p.car) : 0;
   if (d < 185 && ts < 55 && see) {
     driveTo(c, t.x, t.y, 0, dt);
@@ -214,10 +226,7 @@ function copAI(c, dt) {
     return;
   }
   if (see || d < 240) driveTo(c, t.x + (p.car ? p.car.vx * 0.35 : 0), t.y + (p.car ? p.car.vy * 0.35 : 0), c.T.max, dt);
-  else {
-    c.pt = (c.pt || 0) - dt; if (c.pt <= 0 || !c.nx) { c.pt = 0.7; const a = nearestNode(c.x, c.y), b = nearestNode(t.x, t.y); c.nx = distTo(c, a) > 110 ? a : nextNode(a, b); }
-    if (distTo(c, c.nx) < 90) c.pt = 0; driveTo(c, c.nx.x, c.nx.y, distTo(c, c.nx) < 240 ? 230 : 390, dt);
-  }
+  else roadTo(c, t, 390, dt);
 }
 function exitCar() {
   const p = G.player, c = p.car; if (!c) return true;
@@ -238,8 +247,10 @@ function enterCar(c) {
 }
 function updateCars(dt) {
   for (const c of G.cars) {
+    if (c.alarm > 0 && !c.dead) { const b = Math.floor(c.alarm * 1.6); c.alarm -= dt; if (Math.floor(c.alarm * 1.6) !== b) { Snd.play('horn', c.x, c.y); noise(c.x, c.y, 90); } }
     if (!c.dead) {
       if (c.ai === 'traffic' || c.ai === 'flee' || c.ai === 'escort') { if (c.cops && G.heat > 0 && c.ai === 'traffic') c.ai = 'cop'; else trafficAI(c, dt); }
+      if (c.ai === 'npc') Crims.car(c, dt);
       if (c.ai === 'cop') copAI(c, dt);
       if (c.ai === 'none') { c.thr = 0; c.str = 0; c.hb = false; }
       if (c.hp < c.T.hp * 0.4 && chance(dt * (c.fuse ? 26 : 8))) { const q = toWorld(c, c.T.l * 0.34, 0); G.parts.push({ t: c.fuse ? 'fire' : 'puff', x: q.x, y: q.y, z: 0, vx: rand(-10, 10), vy: rand(-30, -10), r: rand(5, 11), life: 0.8, max: 0.8, c: '#43464a' }); }
@@ -274,13 +285,15 @@ function spawnCiv(min = 620) {
   spawnPed(chance(0.045) ? 'cop' : 'civ', x, y, { wn: o, wp: bi, off: rand(-8, 8) });
 }
 function populate(dt, first) {
+  if (G.room) return;
   const near = (o) => distTo(o, G.cam) < 1350;
   const civ = G.peds.filter((p) => !p.dead && p.kind === 'civ').length, tr = G.cars.filter((c) => c.ai === 'traffic').length;
   const rural = G.cam.x > RURAL_X, sea = isWater(G.cam.x, G.cam.y), nCiv = sea ? 12 : rural ? 16 : 46, nCar = sea ? 6 : rural ? 10 : 22;
   if (first) { for (let i = 0; i < 90 && G.peds.length < nCiv; i++) spawnCiv(120); for (let i = 0; i < 80 && G.cars.length < nCar - 2; i++) spawnTraffic(260); }
   else { if (civ < nCiv) spawnCiv(); if (tr < nCar && chance(0.5)) spawnTraffic(); }
   // 停まっている車
-  for (const s of World.parking) { const v = near(s); if (v && !s.on && (first || distTo(s, G.cam) > 720)) { s.on = true; if (!G.cars.some((c) => distTo(c, s) < 40)) spawnCar(s.type || ['kei', 'sedan', 'van', 'sports', 'kei', 'sedan', 'sedan'][s.k % 7], s.x, s.y, s.a + (s.k % 2 ? Math.PI : 0)); } else if (!v && distTo(s, G.cam) > 1600) s.on = false; }
+  for (const s of World.parking) { const v = near(s); if (v && !s.on && (first || distTo(s, G.cam) > 720)) { s.on = true; if (!G.cars.some((c) => distTo(c, s) < 40)) spawnCar(s.type || ['kei', 'sedan', 'van', 'sports', 'kei', 'sedan', 'sedan'][s.k % 7], s.x, s.y, s.a + (s.k % 2 ? Math.PI : 0), { locked: !!s.sale || (!s.type && s.k % 10 < 7), sale: !!s.sale }); } else if (!v && distTo(s, G.cam) > 1600) s.on = false; }
+  for (const s of World.staff) if (distTo(s, G.cam) < 1300 && !(s.next > G.t) && !G.peds.some((p) => p.post === s && !p.dead)) { s.next = G.t + 60; const k = spawnPed('civ', s.x, s.y, { post: s, st: 'post', dealer: true }); delete k.look.umb; k.look.top = '#c9a23a'; }
   // 基地の兵士
   const bp = World.posts[2]; if (distTo(bp, G.cam) < 1500) for (const s of World.posts) if (!(s.next > G.t) && (first || distTo(s, G.cam) > 640) && !G.peds.some((p) => p.post === s && !p.dead)) { s.next = G.t + 30; spawnPed('army', s.x, s.y, { post: s, st: 'post' }); }
   // 手配に応じた追っ手

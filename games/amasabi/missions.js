@@ -67,14 +67,14 @@ const Missions = {
   foe(kind, at) { const f = freeSpot(at.x, at.y, 10); return spawnPed(kind, f.x, f.y, { foe: true, keep: true, post: f, st: 'post' }); },
   guards(at, n, r) { return Array.from({ length: n }, (_, i) => this.foe('gang', { x: at.x + Math.cos(i / n * TAU + 0.4) * r * (i % 2 ? 1 : 0.55), y: at.y + Math.sin(i / n * TAU + 0.4) * r * (i % 2 ? 1 : 0.55) })); },
   target() {
-    if (G.jail || G.mode === 'escort') return null; const M = G.mission; if (!M) { const q = this.giver(); return q ? { x: q.x, y: q.y, col: '#f2c21a' } : null; }
+    if (G.jail || G.room || G.mode === 'escort') return null; const M = G.mission; if (!M) { const j = Jobs.target(); if (j) return j; const q = this.giver(); return q ? { x: q.x, y: q.y, col: '#f2c21a' } : null; }
     const s = M.steps[M.i]; if (!s) return null; const p = G.player;
     if (s.t === 'steal') return M.car; if (s.t === 'deliver') return p.car === M.car ? s.at : M.car;
     if (s.t === 'kill') { const L = s.left.filter((q) => !q.dead); return L.sort((a, b) => distTo(a, p) - distTo(b, p))[0]; }
     if (s.t === 'drops') return s.at[s.k]; if (s.t === 'chase') return s.c.vip ? s.c : s.v; if (s.t === 'pickup') return s.at; return null;
   },
   text() {
-    if (G.jail) return null; const M = G.mission; if (!M) { const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
+    if (G.jail) return null; if (G.room) return { a: G.room.poi.name, b: G.hold.length ? `手に ${G.hold.length} 点　${yen(total())}` : G.room.type === 'house' ? '見つからないように盗む' : '棚から取って、店員に渡す' }; const M = G.mission; if (!M) { const j = Jobs.text(); if (j) return j; const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
     const s = M.steps[M.i]; if (!s) return null; let b = s.text;
     if (s.t === 'kill') b += `　残り ${s.left.filter((q) => !q.dead).length}`; if (s.t === 'drops') b += `　${s.k}/${s.at.length}　残り ${Math.ceil(s.left)} 秒`; if (s.t === 'deliver' && G.player.car !== M.car) b = 'さっきの車に戻る';
     return { a: M.def.name, b, hot: s.t === 'drops' && s.left < 20 };
@@ -89,7 +89,7 @@ const Missions = {
     if (s.t === 'kill') { if (s.cry && !s.said && s.left.some((q) => q.kind === 'boss' && distTo(q, p) < 300)) { s.said = true; s.left.forEach((q) => { q.angry = true; }); UI.toast(`${s.cry[0]}「${s.cry[1]}」`, 5200); } if (s.left.every((q) => q.dead)) return this.next(); }
     if (s.t === 'pickup' && distTo(p, s.at) < 26) { G.pickups = G.pickups.filter((q) => q.t !== 'book'); Snd.play('cash'); return this.next(); }
     if (s.t === 'heat' && G.heat === 0) return this.next();
-    if (s.t === 'drops') { s.left -= dt; if (s.left <= 0) return this.fail('間に合わなかった'); if (distTo(p.car || p, s.at[s.k]) < 58 && slow) { s.k++; Snd.play('cash'); if (s.k >= s.at.length) return this.next(); UI.toast(`残り ${s.at.length - s.k} か所`); } }
+    if (s.t === 'drops') { s.left -= dt; if (s.left <= 0) return this.fail('間に合わなかった'); if (distTo(p.car || p, s.at[s.k]) < (s.r || 58) && slow && !(s.foot && p.car)) { s.k++; Snd.play('cash'); if (s.k >= s.at.length) return this.next(); UI.toast(`残り ${s.at.length - s.k} か所`); } }
     if (s.t === 'chase') {
       const d = distTo(s.c.vip ? s.c : s.v, p.car || p);
       if (s.v.dead) return this.next(); if (!s.on && (d < 420 || s.c.hp < s.c.T.hp * 0.9)) { s.on = true; s.c.ai = 'flee'; UI.toast(`${s.vip}に気づかれた`); }
@@ -99,7 +99,7 @@ const Missions = {
       s.far = s.on && d > 1900 ? (s.far || 0) + dt : 0; if (s.far > 7) return this.fail('逃げられた');
     }
   },
-  clear() { const M = G.mission; if (!M) return; if (M.car) M.car.keep = false; G.peds.forEach((q) => { if (q !== G.player) q.keep = false; }); G.cars.forEach((c) => { c.keep = false; if (c.vip) { c.vip = null; c.ai = 'traffic'; } }); G.pickups = G.pickups.filter((q) => q.t !== 'book'); G.mission = null; },
+  clear() { const M = G.mission; if (!M) return; if (M.car) M.car.keep = false; G.peds.forEach((q) => { if (q !== G.player && !q.ally && !q.cuffed) q.keep = false; }); G.cars.forEach((c) => { c.keep = !!c.mine; if (c.vip) { c.vip = null; c.ai = 'traffic'; } }); G.pickups = G.pickups.filter((q) => q.t !== 'book'); G.mission = null; },
   fail(why) { this.clear(); Snd.play('fail'); UI.banner('仕事失敗', why, true); },
   win() {
     const d = G.mission.def; this.clear(); G.money += d.pay; Snd.play('win');
@@ -108,7 +108,7 @@ const Missions = {
   },
   drawGround(g) {
     const t = this.target(); if (!t || G.mode === 'title') return; const M = G.mission, s = M && M.steps[M.i]; if (s && (s.t === 'kill' || s.t === 'chase' || s.t === 'steal')) return;
-    const r = s && (s.t === 'drops' || s.t === 'deliver') ? 46 : 22, k = (G.t * 0.8) % 1; g.strokeStyle = t.col || '#f2c21a'; g.lineWidth = 3; g.globalAlpha = 0.9; g.beginPath(); g.arc(t.x, t.y, r, 0, TAU); g.stroke(); g.globalAlpha = 1 - k; g.beginPath(); g.arc(t.x, t.y, r * (1 + k * 0.5), 0, TAU); g.stroke(); g.globalAlpha = 1;
+    const r = s && (s.t === 'drops' || s.t === 'deliver') ? s.r || 46 : 22, k = (G.t * 0.8) % 1; g.strokeStyle = t.col || '#f2c21a'; g.lineWidth = 3; g.globalAlpha = 0.9; g.beginPath(); g.arc(t.x, t.y, r, 0, TAU); g.stroke(); g.globalAlpha = 1 - k; g.beginPath(); g.arc(t.x, t.y, r * (1 + k * 0.5), 0, TAU); g.stroke(); g.globalAlpha = 1;
   },
   drawTop(g) {
     if (G.mode === 'title' || !G.player) return; const t = this.target(); if (!t) return; const v = view(), col = t.col || '#f2c21a', p = G.player.car || G.player;
