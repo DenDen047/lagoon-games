@@ -25,10 +25,11 @@ const G = {
   money: 300, story: 0, heat: 0, heatPts: 0, unseen: 0, arrest: 0,
   stats: { kills: 0, cars: 0, dist: 0, deaths: 0, arrests: 0, jobs: 0 },
   mission: null, deadT: 0,
+  sta: 100, focus: 100, ts: 1, slow: false, aimed: 0, defy: 0, jail: null, esc: null, record: 0, since: 0, baseT: 0,
 };
 
 const Input = {
-  keys: new Set(), hit: new Set(), mx: 0, my: 0, down: false, wheel: 0,
+  keys: new Set(), hit: new Set(), mx: 0, my: 0, down: false, aimBtn: false, wheel: 0,
   touch: false, move: { x: 0, y: 0 }, aim: { x: 0, y: 0, on: false }, brake: false,
   pressed(c) { return this.hit.has(c); },
   axis() {
@@ -46,13 +47,13 @@ addEventListener('keydown', (e) => {
   Input.keys.add(e.code);
 });
 addEventListener('keyup', (e) => Input.keys.delete(e.code));
-addEventListener('blur', () => { Input.keys.clear(); Input.down = false; });
+addEventListener('blur', () => { Input.keys.clear(); Input.down = false; Input.aimBtn = false; });
 
 const SAVE_KEY = 'amasabi-save-v1';
 function saveGame() {
   const p = G.player;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: G.money, story: G.story, stats: G.stats, ammo: p.ammo, owned: p.owned, armor: p.armor }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: G.money, story: G.story, stats: G.stats, ammo: p.ammo, owned: p.owned, armor: p.armor, record: G.record, since: G.since }));
   } catch (e) { return false; }
   return true;
 }

@@ -1,7 +1,7 @@
 'use strict';
 /* 雨錆市の地形。道路の格子・運河・街区・建物・歩道の道筋を作る */
-const W = 6400, H = 5600, RW = 54, SW = 28, COAST = 150;
-const XS = [420, 1050, 1750, 2350, 3150, 3850, 4450, 5100, 5900];
+const W = 10400, H = 5600, SEA = 1700, RW = 54, SW = 28, COAST = 150;
+const XS = [420, 1050, 1750, 2350, 3150, 3850, 4450, 5100, 5900, 7100, 8300, 9700];
 const YS = [420, 1000, 1600, 2300, 2900, 3500, 4250, 5100];
 const NX = XS.length, NY = YS.length;
 const CANAL = { x0: 2630, x1: 2870, col: 3, bridges: [0, 1, 3, 5, 7] };
@@ -13,11 +13,24 @@ const MERGE = [
   { i: 6, j: 0, w: 2, h: 1, kind: 'market' },
   { i: 5, j: 3, w: 2, h: 1, kind: 'office' },
   { i: 4, j: 5, w: 1, h: 1, kind: 'park' },
+  // 東の田舎・刑務所・軍の基地
+  { i: 8, j: 0, w: 1, h: 2, kind: 'field' }, { i: 9, j: 0, w: 1, h: 1, kind: 'field' }, { i: 10, j: 0, w: 1, h: 2, kind: 'field' },
+  { i: 9, j: 1, w: 1, h: 1, kind: 'prison' }, { i: 8, j: 2, w: 1, h: 1, kind: 'field' }, { i: 9, j: 2, w: 1, h: 1, kind: 'field' },
+  { i: 8, j: 3, w: 1, h: 2, kind: 'field' }, { i: 9, j: 3, w: 1, h: 1, kind: 'village' }, { i: 10, j: 2, w: 1, h: 3, kind: 'forest' },
+  { i: 9, j: 4, w: 1, h: 3, kind: 'field' }, { i: 8, j: 5, w: 1, h: 2, kind: 'field' }, { i: 10, j: 5, w: 1, h: 2, kind: 'base' },
 ];
+const RURAL_X = 5960;
+const isRural = (k) => k === 'field' || k === 'village' || k === 'forest' || k === 'prison' || k === 'base';
+/* 海に突き出た桟橋と、沖の島 */
+const PIERS = [
+  { x: 1380, y: H - 160, w: 46, h: 230 }, { x: 4080, y: -70, w: 46, h: 230 }, { x: 7680, y: H - 160, w: 46, h: 230 }, { x: W - 160, y: 2560, w: 230, h: 46 },
+  { x: 3277, y: 6390, w: 46, h: 170 },
+];
+const ISLE = { x: 3300, y: 6830, rx: 400, ry: 300 };
 const NEON = ['#ff3b6b', '#35e0ff', '#ffc531', '#7dff6a', '#c46bff', '#ff7a2f'];
 const SIGNS = ['酒', '質', '湯', '薬', '麻雀', '寿司', 'スナック', '占い', '深夜喫茶', 'おでん', '電気', '金融', 'ビリヤード', '焼鳥', '宿', '古着'];
 
-const World = { solids: [], blocks: [], trees: [], lamps: [], puddles: [], parking: [], walk: [], pois: [], deco: [], grid: new Map(), nodes: [], neons: [] };
+const World = { solids: [], blocks: [], trees: [], lamps: [], puddles: [], parking: [], walk: [], pois: [], deco: [], grid: new Map(), nodes: [], neons: [], labels: [], loot: [], posts: [] };
 const GC = 160;
 
 (function build() {
@@ -117,6 +130,60 @@ const GC = 160;
     }
   }
 
+  /* 田畑・農家・林 */
+  function field(r, forest) {
+    World.deco.push({ t: 'green', ...r });
+    if (forest) {
+      World.deco.push({ t: 'dirt', x: r.x, y: r.y + r.h * 0.45, w: r.w, h: 34 });
+      for (let k = 0; k < r.w * r.h / 9500; k++) { const x = rr(r.x + 24, r.x + r.w - 24), y = rr(r.y + 24, r.y + r.h - 24); if (Math.abs(y - r.y - r.h * 0.45 - 17) < 40) continue; World.trees.push({ x, y, r: rr(20, 36), c: Math.floor(R() * 2) }); if (R() < 0.7) solid(x - 4, y - 4, 8, 8, 14, 'trunk'); }
+      return;
+    }
+    const nx = Math.max(1, Math.round(r.w / 330)), ny = Math.max(1, Math.round(r.h / 250)), w = r.w / nx, h = r.h / ny;
+    for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) {
+      const p = { x: r.x + a * w + 9, y: r.y + b * h + 9, w: w - 18, h: h - 18 }, q = R();
+      if (q < 0.42) World.deco.push({ t: 'paddy', ...p });
+      else if (q < 0.72) World.deco.push({ t: 'crop', ...p, c: Math.floor(R() * 3) });
+      else if (q < 0.9) {
+        World.deco.push({ t: 'dirt', ...p });
+        solid(p.x + 34, p.y + 30, 118, 84, 27, 'bldg', { col: rp(['#6b5a4a', '#5a6068', '#7a6a55']), seed: Math.floor(R() * 1e6), dist: 'home' });
+        solid(p.x + p.w - 92, p.y + 36, 60, 54, 20, 'crate', { col: rp(['#8a4a3a', '#6f7a6a']) });
+        World.parking.push({ x: p.x + p.w - 60, y: p.y + p.h - 50, a: 0, k: 0, type: R() < 0.5 ? 'tractor' : 'kei' });
+        World.lamps.push({ x: p.x + 95, y: p.y + 126 });
+        for (let k = 0; k < 3; k++) World.trees.push({ x: p.x + rr(20, p.w - 20), y: p.y + p.h - rr(8, 26), r: rr(15, 24), c: Math.floor(R() * 3) });
+      } else for (let k = 0; k < 9; k++) World.trees.push({ x: rr(p.x + 20, p.x + p.w - 20), y: rr(p.y + 20, p.y + p.h - 20), r: rr(18, 32), c: Math.floor(R() * 2) });
+    }
+  }
+  /* 塀で囲む。gate があれば下側の中央を開ける */
+  function wallRing(r, z, col, gate) {
+    const T = 12, o = { col };
+    solid(r.x, r.y, r.w, T, z, 'wall', { ...o }); solid(r.x, r.y, T, r.h, z, 'wall', { ...o }); solid(r.x + r.w - T, r.y, T, r.h, z, 'wall', { ...o });
+    if (!gate) solid(r.x, r.y + r.h - T, r.w, T, z, 'wall', { ...o });
+    else { const m = r.x + r.w / 2; solid(r.x, r.y + r.h - T, m - gate / 2 - r.x, T, z, 'wall', { ...o }); solid(m + gate / 2, r.y + r.h - T, r.x + r.w - m - gate / 2, T, z, 'wall', { ...o }); }
+  }
+  function prison(r) {
+    World.deco.push({ t: 'yard', ...r }); const q = { x: r.x + r.w / 2 - 330, y: r.y + 30, w: 660, h: r.h - 60 }; World.prison = q;
+    wallRing(q, 46, '#8d9296'); const B = { col: '#7b838a', seed: 77, dist: 'office' };
+    solid(q.x + 40, q.y + 36, q.w - 80, 96, 60, 'bldg', B);
+    for (const [x, y] of [[q.x - 6, q.y - 6], [q.x + q.w - 34, q.y - 6], [q.x - 6, q.y + q.h - 34], [q.x + q.w - 34, q.y + q.h - 34]]) { solid(x, y, 40, 40, 74, 'crate', { col: '#a7adb1' }); World.lamps.push({ x: x + 20, y: y + (y > q.y + 50 ? -26 : 66) }); }
+    World.lamps.push({ x: q.x + q.w / 2, y: q.y + 150 }); World.yard = { x: q.x + q.w / 2, y: q.y + q.h * 0.66 };
+    World.pois.push({ id: 'jailer', name: '看守の窓口', icon: '刑', col: '#b9c4d0', x: q.x + q.w / 2, y: q.y + 152 });
+  }
+  function armyBase(r) {
+    World.deco.push({ t: 'yard', ...r }); World.base = r; wallRing(r, 22, '#5d6650', 170);
+    World.deco.push({ t: 'helipad', x: r.x + r.w - 330, y: r.y + 90, w: 220, h: 220 });
+    for (let k = 0; k < 4; k++) solid(r.x + 70 + k * 190, r.y + 70, 140, 230, 34, 'bldg', { col: '#5f6a4c', seed: 500 + k, dist: 'port' });
+    solid(r.x + 80, r.y + 480, 330, 210, 58, 'bldg', { col: '#6a705c', seed: 606, dist: 'port' });
+    for (let k = 0; k < 3; k++) World.parking.push({ x: r.x + 540 + k * 80, y: r.y + 560, a: Math.PI / 2, k: 0, type: 'tank' });
+    for (let k = 0; k < 4; k++) World.parking.push({ x: r.x + 140 + k * 74, y: r.y + 830, a: Math.PI / 2, k: 0, type: k % 2 ? 'jeep' : 'atruck' });
+    for (let k = 0; k < 9; k++) solid(r.x + r.w - 330 + (k % 3) * 74, r.y + 480 + Math.floor(k / 3) * 60, 46, 30, 16, 'crate', { col: '#4f5a3a' });
+    const m = r.x + r.w / 2;
+    World.posts = [[m - 110, r.y + r.h - 40], [m + 110, r.y + r.h - 40], [m, r.y + 420], [r.x + 500, r.y + 760], [r.x + 460, r.y + 400], [r.x + r.w - 160, r.y + 420], [r.x + r.w - 380, r.y + 700], [r.x + 100, r.y + 1000], [r.x + r.w - 160, r.y + r.h - 300], [r.x + 480, r.y + 1150]].map(([x, y]) => ({ x, y }));
+    World.loot.push({ t: 'ammo', w: 'rifle', n: 120, x: r.x + r.w - 220, y: r.y + 690 }, { t: 'ammo', w: 'smg', n: 120, x: r.x + r.w - 290, y: r.y + 690 });
+    for (const y of [660, 910, 1060, 1270]) for (let k = 0; k < 5; k++) World.lamps.push({ x: r.x + 60 + k * (r.w - 120) / 4, y: r.y + y });
+    for (let k = 0; k < 6; k++) World.lamps.push({ x: r.x + 120 + k * (r.w - 240) / 5, y: r.y + 380 }, { x: r.x + 120 + k * (r.w - 240) / 5, y: r.y + r.h - 60 });
+    World.labels.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, icon: '軍', col: '#a9c47a' });
+  }
+
   const done = new Set();
   for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) {
     const m = owner[i + ',' + j] || { i, j, w: 1, h: 1 };
@@ -127,10 +194,11 @@ const GC = 160;
       const blk = { x: a, y: y0, w: b - a, h: y1 - y0, i: m.i, j: m.j, half: k, kind: m.kind || kindOf(m.i, m.j) };
       World.blocks.push(blk);
       const lot = { x: a + SW, y: y0 + SW, w: b - a - SW * 2, h: y1 - y0 - SW * 2 };
-      if (blk.kind === 'park') park(lot); else if (blk.kind === 'yard') yard(lot); else if (blk.kind === 'market') market(lot); else lots(lot, blk.kind);
+      if (blk.kind === 'park') park(lot); else if (blk.kind === 'yard') yard(lot); else if (blk.kind === 'market') market(lot); else if (blk.kind === 'field') field(lot); else if (blk.kind === 'forest') field(lot, true); else if (blk.kind === 'prison') prison(lot); else if (blk.kind === 'base') armyBase(lot); else lots(lot, blk.kind === 'village' ? 'home' : blk.kind);
       // 街灯
-      for (let x = a + 70; x < b - 30; x += 230) World.lamps.push({ x, y: y0 + 5 }, { x: x + 60, y: y1 - 5 });
-      for (let y = y0 + 130; y < y1 - 60; y += 230) World.lamps.push({ x: a + 5, y }, { x: b - 5, y: y + 50 });
+      const lampGap = isRural(blk.kind) ? 620 : 230;
+      for (let x = a + 70; x < b - 30; x += lampGap) World.lamps.push({ x, y: y0 + 5 }, { x: x + 60, y: y1 - 5 });
+      for (let y = y0 + 130; y < y1 - 60; y += lampGap) World.lamps.push({ x: a + 5, y }, { x: b - 5, y: y + 50 });
       // 歩道の角
       const c = [[a + 14, y0 + 14], [b - 14, y0 + 14], [b - 14, y1 - 14], [a + 14, y1 - 14]];
       const base = World.walk.length;
@@ -145,11 +213,11 @@ const GC = 160;
   // 橋の欄干
   CANAL.bridges.forEach((j) => { solid(CANAL.x0 - 6, YS[j] - RW - 6, 252, 6, 9, 'rail'); solid(CANAL.x0 - 6, YS[j] + RW, 252, 6, 9, 'rail'); });
   // 海ぞいの帯
-  for (let k = 0; k < 90; k++) {
+  for (let k = 0; k < 150; k++) {
     const side = k % 4, t = rr(0.05, 0.95);
-    const x = side === 0 ? rr(190, 310) : side === 1 ? rr(W - 310, W - 190) : 200 + t * (W - 400), y = side === 2 ? rr(190, 310) : side === 3 ? rr(H - 310, H - 190) : 200 + t * (H - 400);
+    const x = side === 0 ? rr(190, 310) : side === 1 ? rr(W - 310, W - 190) : 200 + t * (W - 400), y = side === 2 ? rr(312, 340) : side === 3 ? rr(H - 310, H - 190) : 200 + t * (H - 400);
     if (x > CANAL.x0 - 60 && x < CANAL.x1 + 60) continue;
-    if (R() < 0.6) World.trees.push({ x, y, r: rr(15, 24), c: Math.floor(R() * 3) });
+    if (side === 2 || R() < 0.6) World.trees.push({ x, y, r: rr(15, 24), c: Math.floor(R() * 3) });
     else solid(x - 14, y - 10, 28, 20, 14, 'crate', { col: '#8a6b45' });
   }
   for (let x = 480; x < W - 400; x += 260) World.lamps.push({ x, y: YS[0] - RW - 6 }, { x, y: YS[NY - 1] + RW + 6 });
@@ -157,7 +225,7 @@ const GC = 160;
   World.lamps = World.lamps.filter((l) => l.x < CANAL.x0 - 4 || l.x > CANAL.x1 + 4);
 
   // 水たまり。近くのネオンの色を映す
-  for (let k = 0; k < 900; k++) {
+  for (let k = 0; k < 1300; k++) {
     let x, y;
     if (k % 2) { x = rp(XS) + rr(-46, 46); y = rr(400, H - 400); } else { y = rp(YS) + rr(-46, 46); x = rr(400, W - 400); }
     let col = null, best = 210;
@@ -180,6 +248,18 @@ const GC = 160;
   poi('garage', '板金屋 東店', '修', '#ffa23a', 7, 3, 0.5);
   poi('clinic', '夜間診療所', '医', '#ffffff', 4, 3, 0.5);
   poi('depot', '運送屋', '運', '#c46bff', 1, 3, 0.5);
+  poi('food', 'おにぎり屋', '食', '#ffd9a0', 3, 3, 0.5, 1);
+  poi('food', '里の直売所', '食', '#ffd9a0', 9, 3, 0.4);
+  poi('gun', '猟具店', '銃', '#ff5a4a', 9, 3, 0.75);
+  /* 桟橋のボートと島 */
+  const moor = (x, y, a, type) => World.parking.push({ x, y, a, k: 0, type });
+  moor(1350, H - 20, Math.PI / 2, 'boat'); moor(1456, H - 20, Math.PI / 2, 'boat'); moor(4050, 10, -Math.PI / 2, 'boat'); moor(4156, 20, -Math.PI / 2, 'speedboat');
+  moor(7650, H - 20, Math.PI / 2, 'boat'); moor(7756, H - 20, Math.PI / 2, 'speedboat'); moor(W, 2530, 0, 'boat'); moor(W + 10, 2636, 0, 'speedboat'); moor(3246, 6440, -Math.PI / 2, 'boat');
+  PIERS.forEach((p, i) => { World.labels.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, icon: '船', col: '#7fd0e8' }); World.lamps.push({ x: p.x + (p.w > p.h ? p.w - 12 : p.w / 2), y: p.y + (p.w > p.h ? p.h / 2 : i === 1 || i === 4 ? 12 : p.h - 12) }); });
+  solid(ISLE.x + 120, ISLE.y - 60, 52, 52, 125, 'crate', { col: '#e8e2d3' }); solid(ISLE.x - 190, ISLE.y - 30, 110, 74, 28, 'bldg', { col: '#6b5a4a', seed: 9, dist: 'home' });
+  World.lamps.push({ x: ISLE.x + 146, y: ISLE.y + 14 }, { x: ISLE.x - 130, y: ISLE.y + 66 }); World.labels.push({ x: ISLE.x, y: ISLE.y + 110, icon: '島', col: '#e8dca8' });
+  for (let k = 0; k < 26; k++) { const a = rr(0, TAU), d = rr(0.45, 0.85), x = ISLE.x + Math.cos(a) * ISLE.rx * d, y = ISLE.y + Math.sin(a) * ISLE.ry * d; if (Math.abs(x - ISLE.x) > 60) World.trees.push({ x, y, r: rr(16, 27), c: Math.floor(R() * 2) }); }
+  World.loot.push({ t: 'cash', n: 1500, x: ISLE.x + 146, y: ISLE.y + 40 }, { t: 'ammo', w: 'shotgun', n: 24, x: ISLE.x + 180, y: ISLE.y + 44 });
   poi('scrap', '解体屋', '解', '#b9b3a5', 0, 4, 0.5);
 
   World.solids.forEach((s) => {
@@ -190,7 +270,10 @@ const GC = 160;
 })();
 
 function isWater(x, y) {
+  for (const p of PIERS) if (x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h) return false;
+  if (y > H && ((x - ISLE.x) / ISLE.rx) ** 2 + ((y - ISLE.y) / ISLE.ry) ** 2 < 1) return false;
   if (x < COAST || y < COAST || x > W - COAST || y > H - COAST) return true;
+  if (x > CANAL.x0 && x < CANAL.x1 && y > 196 && y < 288) return false;   // 鉄橋
   if (x > CANAL.x0 && x < CANAL.x1) return !CANAL.bridges.some((j) => Math.abs(y - YS[j]) < RW + 8);
   return false;
 }

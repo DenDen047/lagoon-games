@@ -17,7 +17,7 @@ const STORY = [
     end: [[K_, '早かったな。……コートが真っ赤だ。銭湯に寄ってから帰れ。血の臭いで警官が振り向くぞ。']] },
   { name: '逃げる会計士', at: 'tea', pay: 900,
     talk: [[K_, '組の会計士が街を出る。弟の口座から金を抜いた男だ。'], [S_, '弟の？'], [K_, 'ああ。赤いスポーツカーに乗ってる。逃がすな。']],
-    steps: () => [{ t: 'chase', car: 'sports', node: 30, text: '会計士を逃がすな', vip: '会計士' }],
+    steps: () => [{ t: 'chase', car: 'sports', node: [3, 3], text: '会計士を逃がすな', vip: '会計士' }],
     end: [[S_, '死ぬ前に言ってた。「帳簿を見ろ」って。'], [K_, '……命乞いだ。忘れろ。']] },
   { name: '雨の夜の配達', at: 'tea', pay: 1000,
     talk: [[K_, '薬を四か所に落としてくれ。診療所の裏の品だ。雨で駄目になる前に終わらせろ。'], [S_, '昔と同じ仕事だ。']],
@@ -33,7 +33,7 @@ const STORY = [
     end: [[S_, 'あと一人。']] },
   { name: '雨宿り', at: 'home', pay: 5000,
     talk: [[S_, '茶屋の灯りが消えてる。梶は気づいた。'], [S_, '黒い車で街を出る気だ。弟を売った金で。']],
-    steps: () => [{ t: 'chase', car: 'sedan', node: 21, col: '#14161a', hp: 260, text: '梶を逃がすな', vip: '梶', heat: 2 }],
+    steps: () => [{ t: 'chase', car: 'sedan', node: [3, 2], col: '#14161a', hp: 260, text: '梶を逃がすな', vip: '梶', heat: 2 }],
     end: [[S_, '弟の仇は、みんな死んだ。'], [S_, '雨はまだやまない。……コートを洗いに行こう。']], last: true },
 ];
 
@@ -46,9 +46,9 @@ const Missions = {
   job(kind) {
     const steps = []; let def;
     if (kind === 'drop') {
-      const from = G.player, b = World.blocks.filter((q) => hyp(q.x + q.w / 2 - from.x, q.y + q.h / 2 - from.y) > 1100), q = pick(b), at = { x: q.x + q.w * 0.5, y: q.y + q.h + 27 }, d = hyp(at.x - from.x, at.y - from.y);
+      const from = G.player, b = World.blocks.filter((q) => !['prison', 'base'].includes(q.kind) && hyp(q.x + q.w / 2 - from.x, q.y + q.h / 2 - from.y) > 1100), q = pick(b), at = { x: q.x + q.w * 0.5, y: q.y + q.h + 27 }, d = hyp(at.x - from.x, at.y - from.y);
       def = { name: '急ぎの荷', pay: Math.round(d * 0.13 / 10) * 10, side: true }; steps.push({ t: 'drops', at: [at], time: Math.round(25 + d / 60), text: '荷物を届ける' });
-    } else { const type = pick(['taxi', 'sports', 'truck', 'police', 'van']); def = { name: '注文の車', pay: CARS[type].val * 2 + 150, side: true }; steps.push({ t: 'order', car: type, text: `${CARS[type].name}を手に入れる` }, { t: 'deliver', at: poiOf('scrap'), text: '解体屋へ届ける' }); }
+    } else { const type = pick(['taxi', 'sports', 'truck', 'police', 'van', 'tractor']); def = { name: '注文の車', pay: CARS[type].val * 2 + 150, side: true }; steps.push({ t: 'order', car: type, text: `${CARS[type].name}を手に入れる` }, { t: 'deliver', at: poiOf('scrap'), text: '解体屋へ届ける' }); }
     G.mission = { def, steps, i: -1, ents: [] }; UI.banner(def.name, `報酬 ${yen(def.pay)}`); this.next();
   },
   next() {
@@ -60,21 +60,21 @@ const Missions = {
     if (s.t === 'drops') { s.k = 0; s.left = s.time; }
     if (s.t === 'heat' && G.heat < s.set) setHeat(s.set);
     if (s.t === 'chase') {
-      const n = World.nodes[s.node].links.length ? World.nodes[s.node] : nearestNode(3000, 2000), to = n.links[0], N = World.nodes[to], v = makePed('civ', 0, 0, { hp: 60, maxHp: 60, foe: true, keep: true, name: s.vip }); if (s.vip === '梶') { v.look.top = '#3d4a3a'; v.look.hair = '#a9a9a4'; delete v.look.umb; }
+      const n = World.nodes[s.node[1] * NX + s.node[0]], to = n.links[0], N = World.nodes[to], v = makePed('civ', 0, 0, { hp: 60, maxHp: 60, foe: true, keep: true, name: s.vip }); if (s.vip === '梶') { v.look.top = '#3d4a3a'; v.look.hair = '#a9a9a4'; delete v.look.umb; }
       s.c = spawnCar(s.car, lerp(n.x, N.x, 0.3), lerp(n.y, N.y, 0.3), Math.atan2(N.y - n.y, N.x - n.x), { ai: 'traffic', driver: true, vip: v, keep: true, from: n.id, to, col: s.col || '#d02f2f' }); if (s.hp) s.c.hp = s.hp; laneStart(s.c); s.v = v; if (s.heat && G.heat < s.heat) setHeat(s.heat);
     }
   },
   foe(kind, at) { const f = freeSpot(at.x, at.y, 10); return spawnPed(kind, f.x, f.y, { foe: true, keep: true, post: f, st: 'post' }); },
   guards(at, n, r) { return Array.from({ length: n }, (_, i) => this.foe('gang', { x: at.x + Math.cos(i / n * TAU + 0.4) * r * (i % 2 ? 1 : 0.55), y: at.y + Math.sin(i / n * TAU + 0.4) * r * (i % 2 ? 1 : 0.55) })); },
   target() {
-    const M = G.mission; if (!M) { const q = this.giver(); return q ? { x: q.x, y: q.y, col: '#f2c21a' } : null; }
+    if (G.jail || G.mode === 'escort') return null; const M = G.mission; if (!M) { const q = this.giver(); return q ? { x: q.x, y: q.y, col: '#f2c21a' } : null; }
     const s = M.steps[M.i]; if (!s) return null; const p = G.player;
     if (s.t === 'steal') return M.car; if (s.t === 'deliver') return p.car === M.car ? s.at : M.car;
     if (s.t === 'kill') { const L = s.left.filter((q) => !q.dead); return L.sort((a, b) => distTo(a, p) - distTo(b, p))[0]; }
     if (s.t === 'drops') return s.at[s.k]; if (s.t === 'chase') return s.c.vip ? s.c : s.v; if (s.t === 'pickup') return s.at; return null;
   },
   text() {
-    const M = G.mission; if (!M) { const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
+    if (G.jail) return null; const M = G.mission; if (!M) { const m = this.avail(); return m ? { a: `次の仕事「${m.name}」`, b: poiOf(m.at).name + 'へ行く' } : null; }
     const s = M.steps[M.i]; if (!s) return null; let b = s.text;
     if (s.t === 'kill') b += `　残り ${s.left.filter((q) => !q.dead).length}`; if (s.t === 'drops') b += `　${s.k}/${s.at.length}　残り ${Math.ceil(s.left)} 秒`; if (s.t === 'deliver' && G.player.car !== M.car) b = 'さっきの車に戻る';
     return { a: M.def.name, b, hot: s.t === 'drops' && s.left < 20 };

@@ -9,24 +9,26 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 2px #000; font-variant-numeric: tabular-nums; }
 #topL { position: absolute; left: 20px; top: 18px; max-width: min(420px, 56vw); }
-#heat { display: flex; gap: 6px; margin-bottom: 10px; }
-#heat i { width: 24px; height: 14px; border-radius: 8px 8px 2px 2px; background: rgba(13, 16, 22, .65); border: 2px solid rgba(236, 230, 214, .4); }
-#heat i.on { background: var(--red); border-color: #ffb3ad; animation: lamp .5s infinite alternate; }
-#heat i.on:nth-child(2n) { animation-delay: .25s; }
-@keyframes lamp { to { background: #7a1318; } }
+#heatRow { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; font-size: 12px; font-weight: 700; }
+#heat { display: flex; gap: 2px; } #heat i { font-style: normal; font-size: 23px; line-height: 1; color: rgba(236, 230, 214, .28); }
+#heat i.on { color: #ff4a45; animation: lamp .5s infinite alternate; }
+@keyframes lamp { to { color: #ffb3ad; } }
 #obj b { display: block; color: var(--y); font-size: 15px; }
 #obj span { font-size: 17px; font-weight: 700; line-height: 1.5; }
 #obj.hot span { color: #ff8a7d; }
-#arrestBox { font-size: 14px; font-weight: 700; color: #ffb3ad; margin-bottom: 8px; width: 220px; }
+#arrestBox { font-size: 14px; font-weight: 700; color: #ffb3ad; margin-bottom: 8px; width: 260px; line-height: 1.5; }
 #topR { position: absolute; right: 72px; top: 16px; text-align: right; }
 #money { font-size: 28px; font-weight: 900; }
 #weapon { font-size: 16px; } #wAmmo { margin-left: 10px; font-weight: 900; color: var(--y); font-size: 20px; }
 #btnMenu { position: absolute; right: 18px; top: 18px; width: 42px; height: 42px; pointer-events: auto; background: rgba(13, 16, 22, .75); border: 2px solid rgba(236, 230, 214, .5); border-radius: 6px; font-weight: 900; }
 #botL { position: absolute; left: 20px; bottom: 18px; width: 200px; }
+#fade { position: fixed; inset: 0; background: #05060a; opacity: 0; pointer-events: none; }
+#hud::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity .15s; box-shadow: inset 0 0 140px 30px rgba(110, 90, 220, .55); } body.slow #hud::before { opacity: 1; }
+#modal.chat { background: none; place-items: end center; } #modal.chat .card { background: rgba(23, 28, 37, .96); } #modal.chat .card p { font-size: 18px; }
 #mini { width: 200px; height: 153px; display: block; border: 3px solid var(--ink); border-radius: 4px; margin-bottom: 8px; background: #17404e; }
-.stat { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; margin-top: 4px; } .stat span { width: 42px; }
+.stat { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; margin-top: 4px; } .stat span { width: 50px; } .stat b { width: 24px; text-align: right; }
 .bar { flex: 1; height: 9px; background: rgba(13, 16, 22, .8); border-radius: 2px; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: #6fcf7f; }
-.bar.ar i { background: #7fb8d8; } .bar.bl i, #arrestBar { background: var(--red); }
+.bar.st i { background: #f2c21a; } .bar.fo i { background: #b9a3ff; } .bar.ar i { background: #7fb8d8; } .bar.bl i, #arrestBar { background: var(--red); }
 #speed { position: absolute; right: 24px; bottom: 20px; } #speed b { font-size: 44px; font-weight: 900; } #speed span { margin-left: 5px; }
 #prompt { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); background: rgba(13, 16, 22, .88); padding: 9px 16px; border-radius: 5px; font-weight: 700; white-space: nowrap; }
 kbd { display: inline-block; font: inherit; font-weight: 900; background: var(--y); color: var(--ink); padding: 0 7px; border-radius: 3px; text-shadow: none; }
@@ -57,7 +59,9 @@ dl { display: grid; grid-template-columns: auto auto; gap: 5px 18px; margin: 8px
 
 .stick { position: absolute; bottom: 26px; width: 128px; height: 128px; border-radius: 50%; background: rgba(236, 230, 214, .13); border: 2px solid rgba(236, 230, 214, .4); pointer-events: auto; touch-action: none; } .stick i { position: absolute; left: 39px; top: 39px; width: 46px; height: 46px; border-radius: 50%; background: rgba(242, 194, 26, .85); }
 #stL { left: 24px; } #stR { right: 24px; } .pbtns { position: absolute; right: 18px; bottom: 170px; display: grid; grid-template-columns: 1fr 1fr; gap: 9px; pointer-events: auto; } .pbtns button { width: 60px; height: 52px; border-radius: 8px; background: rgba(13, 16, 22, .75); border: 2px solid rgba(236, 230, 214, .5); font-weight: 700; touch-action: none; }
-body.touch #botL { bottom: auto; top: 122px; width: 124px; } body.touch #mini { width: 124px; height: 95px; } body.touch #speed { right: 50%; transform: translateX(50%); } body.touch #prompt { bottom: 8px; font-size: 13px; } body.touch .keys { display: none; }
+body.touch #botL { bottom: auto; top: 104px; width: 124px; } body.touch #bars { position: absolute; left: 134px; top: 0; width: 138px; } body.touch #mini { width: 124px; height: 95px; } body.touch #speed { right: 50%; transform: translateX(50%); } body.touch #prompt { bottom: 8px; font-size: 13px; } body.touch .keys { display: none; } body.touch #toasts { top: 60px; }
 @media (max-width: 700px) { #topL { left: 12px; top: 12px; } #obj span { font-size: 14px; } #money { font-size: 20px; } #botL { left: 12px; } #title { background: rgba(9, 11, 18, .78); } }
-@media (max-height: 480px) { body.touch #botL { top: 96px; } #title h1 { font-size: 52px; margin: 8px 0; } .lead { font-size: 15px; margin-bottom: 10px; } }
+@media (max-height: 480px) { body.touch #botL { top: 92px; } #title h1 { font-size: 52px; margin: 8px 0; } .lead { font-size: 15px; margin-bottom: 10px; } }
 @media (prefers-reduced-motion: reduce) { #heat i.on { animation: none; } }
+body.touch #arrestBox { position: fixed; left: 50%; top: 150px; transform: translateX(-50%); margin: 0; background: rgba(13, 16, 22, .86); padding: 8px 12px; border-radius: 4px; }
+@media (orientation: portrait) { body.touch #toasts { top: 216px; } body.touch #arrestBox { top: 330px; } }

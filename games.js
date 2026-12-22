@@ -17,11 +17,11 @@ const GAMES = [
     slug: 'amasabi', genre: 'action', players: '1P', date: '2026-12-22',
     ja: {
       title: 'AMASABI ― 雨と返り血の街',
-      desc: '雨のやまない港町で、元運び屋シグレが弟の仇を追う見下ろし型のクライムアクション。車を奪い、銃と鉈で戦い、警察を振り切る。返り血を浴びると警官に気づかれるので、雨か銭湯で洗い流す。暴力と流血の描写あり、15歳以上向け。スマホ対応。',
+      desc: '雨のやまない港町と田舎、海、軍の基地を行き来して、元運び屋シグレが弟の仇を追う見下ろし型のクライムアクション。車・船・戦車・電車に乗り、銃と鉈で戦う。犯罪レベルは星6まで。捕まれば刑務所行き。暴力と流血の描写あり、15歳以上向け。スマホ対応。',
     },
     en: {
       title: 'Amasabi',
-      desc: 'A top-down crime action game in a port city where the rain never stops. Shigure, a former courier, hunts the people who killed their younger brother: steal cars, fight with guns and a cleaver, and shake off the police. Blood on your raincoat gives you away until the rain or a bathhouse washes it off. Contains graphic violence, for ages 15 and up. Plays on phones.',
+      desc: 'A top-down crime action game set in a port city where the rain never stops, with countryside, open sea and an army base beyond it. Shigure, a former courier, hunts the people who killed their younger brother. Take cars, boats, tanks and trains, slow time while you aim, and climb six crime levels, or end up in prison. Contains graphic violence, for ages 15 and up. Plays on phones.',
     },
   },
   {
