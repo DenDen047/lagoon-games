@@ -1,7 +1,8 @@
 // 町・ぼち・くんれんじょう・森を つくる。ぶつかり判定と「E で使えるもの」の 登録も ここ。
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { scene, noAO } from './engine.js';
+import { scene, noAO, camera, Q } from './engine.js';
+import { bakeStatic } from './lite.js';
 
 export const CS = 5;          // 街パック (City Builder Bits) は ミニチュアの大きさなので 5 倍にする
 const CY = -0.45;             // 道路の上面が 地面と そろう高さ
@@ -89,6 +90,16 @@ function radialTex() {
   return new THREE.CanvasTexture(c);
 }
 const RADIAL = radialTex();
+// 影を 描かない 画質で、キャラクターの 足もとに おく まるい 影
+const blobMat = new THREE.MeshBasicMaterial({ map: RADIAL, color: 0x000000, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 });
+const blobGeo = new THREE.PlaneGeometry(2.4, 2.4).rotateX(-Math.PI / 2);
+export function blobShadow(scale) {
+  const m = new THREE.Mesh(blobGeo, blobMat);
+  m.position.y = 0.05;
+  m.scale.setScalar(scale);
+  m.visible = false;
+  return m;
+}
 const haloMats = new Map(), poolMats = new Map();
 function haloMat(color) {
   if (!haloMats.has(color)) haloMats.set(color, new THREE.SpriteMaterial({ map: RADIAL, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, fog: false }));
@@ -112,18 +123,20 @@ const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 export function addLamp(area, x, y, z, { color = 0xffb35c, power = 1, bulb = 0.22, halo = 0, pool = 0, cone = false } = {}) {
   let mesh = null;
+  const fx = [];
   if (bulb) {
     mesh = new THREE.Mesh(bulbGeo, bulbMat);
     mesh.position.set(x, y, z);
     mesh.scale.setScalar(bulb);
     scene.add(mesh);
   }
+  const add = (o) => { fxRoot.add(o); fx.push(o); return o; };
   if (area === 'town') {
-    if (halo) { const h = new THREE.Sprite(haloMat(color)); h.position.set(x, y, z); h.scale.setScalar(halo); fxRoot.add(h); }
-    if (pool) { const p = new THREE.Mesh(poolGeo, poolMat(color)); p.position.set(x, 0.04, z); p.scale.setScalar(pool); fxRoot.add(p); }
-    if (cone) { const c = new THREE.Mesh(coneGeo, coneMat); c.position.set(x, y, z); fxRoot.add(c); }
+    if (halo) { const h = new THREE.Sprite(haloMat(color)); h.position.set(x, y, z); h.scale.setScalar(halo); add(h); }
+    if (pool) { const p = new THREE.Mesh(poolGeo, poolMat(color)); p.position.set(x, 0.04, z); p.scale.setScalar(pool); add(p); }
+    if (cone) { const c = new THREE.Mesh(coneGeo, coneMat); c.position.set(x, y, z); add(c).userData.cone = true; }
   }
-  const l = { area, x, y, z, color, power, mesh };
+  const l = { area, x, y, z, color, power, mesh, fx };
   LAMPS.push(l);
   return l;
 }
@@ -134,12 +147,24 @@ export function setBulbs(k) {
   for (const m of poolMats.values()) m.opacity = k * 0.6;
   lightU.night.value = k;
 }
+/** 毎フレーム: 遠すぎる 区画と、ついていない・遠すぎる 明かりの 演出を 描かない ように する */
+let chunks = [];
+export function updateVisibility() {
+  const near = (x, z, r) => Math.hypot(x - camera.position.x, z - camera.position.z) - r < Q.far;
+  if (townRoot.visible) for (const c of chunks) c.visible = near(c.position.x, c.position.z, c.geometry.boundingSphere.radius);
+  const on = lightU.night.value > 0.001;
+  fxRoot.visible = on;
+  for (const l of LAMPS) {
+    if (l.mesh) l.mesh.visible = on && near(l.x, l.z, 1);
+    if (on) for (const o of l.fx) o.visible = near(l.x, l.z, 3) && (Q.cones || !o.userData.cone);
+  }
+}
 export function removeLamp(l) { const i = LAMPS.indexOf(l); if (i >= 0) LAMPS.splice(i, 1); if (l.mesh) scene.remove(l.mesh); }
 
 /** 窓から さしこむ 日の光 (家の中・お店の中)。start=窓の位置、dir=光の向き。床に 光が あたる 場所も 明るくする */
 const beamMats = [];
 const patchMat = new THREE.MeshBasicMaterial({ map: RADIAL, color: 0xfff0d0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -2 });
-export const ROOM_LIGHTS = [];   // 家と お店の 天井の 明かり (よるに 明るく する)
+export const ROOM_LIGHTS = {};   // 家と お店の 天井の 明かり {x, y, z, color, power, dist, decay}。光は 1 つを つかいまわす (daynight.js)
 export function addBeam(parent, start, dir, { len = 5, r0 = 0.7, r1 = 1.1 } = {}) {
   const k = { value: 0 };
   const m = volMat(0xfff0d0, k);
@@ -245,6 +270,7 @@ export function buildTown() {
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.01;
   ground.receiveShadow = true;
+  ground.renderOrder = 1;       // 上に のっている ものの あとに 描く (かくれている ところを 計算しなくて すむ)
   townRoot.add(ground);
 
   // 大通り (z=0)。真ん中に 横断歩道
@@ -288,6 +314,9 @@ export function buildTown() {
   buildYard();
   buildCemetery();
   buildForest();
+  // 建物・木・さく などの 動かない ものは 区画ごとに まとめる。かかしと 明かりの 演出、地面は のぞく
+  const moving = new Set([fxRoot, ...DUMMIES.map((d) => d.obj)]);
+  chunks = bakeStatic(townRoot, (o) => moving.has(o) || (o.isMesh && !o.material.name));
 }
 
 function streetlight(x, z, ry) {

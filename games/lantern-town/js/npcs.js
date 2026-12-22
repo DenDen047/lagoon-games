@@ -14,6 +14,7 @@ let lineIdx = 0;
 export function spawnNpcs() {
   NAMES.forEach((name, i) => {
     const a = new Actor(BODIES[i], { show: SHOW });
+    a.idleOffscreen = true;
     const w = WAYPOINTS[(i * 7) % WAYPOINTS.length];
     a.pos.set(w.x, 0, w.z);
     const n = { a, name, state: 'walk', t: 0, goal: pick(), seat: null, talkT: 0, speed: 1.6 + Math.random() * 0.6 };

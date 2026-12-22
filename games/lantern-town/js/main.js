@@ -6,13 +6,13 @@ import { G, SV, setSave, loadSave, freshSave, save, maxHp } from './state.js';
 import { I, bindInput, updateInput } from './input.js';
 import { initAudio, sfx, setSound } from './audio.js';
 import { initFx, updateFx } from './fx.js';
-import { buildTown, townRoot, hooks, DOORS, DUMMIES, cameraHit } from './world.js';
+import { buildTown, townRoot, hooks, DOORS, DUMMIES, cameraHit, updateVisibility } from './world.js';
 import { buildHouse, houseRoot, HX, deco, decoStart, decoEnd, decoUpdate, decoPlace, decoStore, decoRotate, setGhost, rebuildFurniture } from './house.js';
 import { buildDiner, dinerRoot, DX, updateDiner, leaveDiner } from './diner.js';
 import { Player } from './player.js';
 import { updateEnemies, clearEnemies, spawn } from './enemies.js';
 import { spawnNpcs, updateNpcs } from './npcs.js';
-import { initDayNight, updateDayNight } from './daynight.js';
+import { initDayNight, updateDayNight, setLampCount } from './daynight.js';
 import { UI } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,7 +25,6 @@ let fading = false;
 async function boot() {
   const canvas = $('game');
   if (!E.init(canvas)) { fail('この ブラウザは WebGL に たいおうしていないため あそべません。あたらしい Chrome / Safari / Edge で ひらいてください。'); return; }
-  E.setQuality('auto');
   try {
     await A.loadAll((k) => UI.progress(k));
   } catch (err) {
@@ -40,6 +39,8 @@ async function boot() {
   initDayNight();
   UI.init(handlers);
   bindInput(canvas, { canLock: () => G.mode === 'play' && !G.menu && G.area === 'town' && !fading, onLock: (on) => $('clickHint').classList.toggle('hidden', on || I.touch || G.area !== 'town') });
+  E.setLiteRoots(() => [E.scene, ...A.templates()]);
+  E.setOnQuality(setLampCount);
   E.setQuality(SV.opts.quality);
   spawnNpcs();
   hooks.enter = enter;
@@ -74,6 +75,7 @@ function start(hero) {
 
 function placeIn(area, x, z, yaw) {
   G.area = area;
+  E.settle();
   G.player.teleport(area, x, z, yaw);
   townRoot.visible = area === 'town';
   houseRoot.visible = area === 'house';
@@ -140,37 +142,29 @@ function respawn() {
 
 const handlers = {
   toTitle() { save(); UI.closeMenu(); location.reload(); },
-  quality(q) { E.setQuality(q); },
+  quality(q) { E.setQuality(q, true); },
   sound(on) { setSound(on); },
   decoPick: () => deco.pick,
   decoSelect(id) { setGhost(id); sfx('ui'); },
 };
-
-// ---------- 自動の 画質調整 ----------
-let fpsT = 0, fpsN = 0, slow = 0;
-function autoQuality(dt) {
-  fpsT += dt; fpsN++;
-  if (fpsT < 2) return;
-  const fps = fpsN / fpsT;
-  fpsT = 0; fpsN = 0;
-  if (SV.opts.quality !== 'auto') return;
-  slow = fps < 40 ? slow + 1 : 0;
-  if (slow >= 2 && E.Q.level !== 'low') { E.setQuality(E.Q.level === 'high' ? 'mid' : 'low'); slow = 0; }
-}
 
 let last = performance.now();
 let saveT = 0;
 const focusV = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const real = Math.max(0, (now - last) / 1000);
   last = now;
-  G.dt = dt; G.now += dt;
+  E.autoQuality(real);
   updateInput();
-  if (G.mode === 'play') playFrame(dt);
+  // 1 コマが 0.05 秒より 長い パソコンでは 2 回に 分けて すすめる (おそくても ゲームの 時間は ゆっくりに ならない)
+  const steps = real > 0.05 ? 2 : 1;
+  const dt = Math.min(0.05, real / steps);
+  G.dt = dt; G.now += dt * steps;
+  if (G.mode === 'play') for (let i = 0; i < steps; i++) { if (i) I.endFrame(); playFrame(dt); }
   else {
     // タイトル: 広場の うえを ゆっくり まわる
-    updateDayNight(dt, false);
+    updateDayNight(dt * steps, false);
     const t = G.now * 0.05;
     E.camera.position.set(Math.sin(t) * 34, 15, 22 + Math.cos(t) * 34);
     E.camera.lookAt(0, 2, 12);
@@ -182,6 +176,7 @@ function frame(now) {
     updateNpcs(dt);
     updateFx(dt, { night: G.night, area: 'town', focus: focusV, time: G.now });
   }
+  updateVisibility();
   E.render();
   window.__afterRender?.();   // テスト用の フック
   I.endFrame();
@@ -236,7 +231,6 @@ function playFrame(dt) {
   E.updateCamera(dt, focusV);
   updateFx(dt, { night: G.night, area: G.area, focus: focusV, time: G.now });
   UI.update(dt);
-  autoQuality(dt);
   saveT += dt;
   if (saveT > 30) { saveT = 0; save(); }
 }

@@ -7,12 +7,22 @@ import { OutputPass } from '../lib/three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from '../lib/three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from '../lib/three/addons/postprocessing/GTAOPass.js';
 import { SMAAPass } from '../lib/three/addons/postprocessing/SMAAPass.js';
+import { setLite, guessLevel } from './lite.js';
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
 export let renderer = null;
 let composer = null, bloom = null, gtao = null, grade = null, smaa = null;
-export const Q = { level: 'high', post: true, ao: true, dpr: 2, shadow: 2048, leaves: true };
+// 画質ごとの 設定。
+// post=後処理 ao=すみの かげ dpr=解像度の 上限 scale=さらに かける 倍率 shadow=影の 画像の 大きさ (0=影なし) range=影を 作る 範囲
+// every=影を 何コマに 1 回 描くか lights=近くの 明かりの 数 far=これより 遠い ものは 描かない lite=軽い 材質 clouds=雲の こまかさ
+const LEVELS = {
+  high: { post: true, ao: true, dpr: 1.75, scale: 1, shadow: 4096, range: 34, every: 1, lights: 12, far: Infinity, lite: false, aniso: 4, clouds: 5, leaves: true, cones: true },
+  mid: { post: true, ao: false, dpr: 1.5, scale: 1, shadow: 2048, range: 34, every: 1, lights: 6, far: 150, lite: false, aniso: 4, clouds: 4, leaves: true, cones: true },
+  low: { post: false, ao: false, dpr: 1, scale: 1, shadow: 1024, range: 26, every: 2, lights: 3, far: 85, lite: true, aniso: 1, clouds: 3, leaves: false, cones: true },
+  min: { post: false, ao: false, dpr: 1, scale: 0.7, shadow: 0, range: 26, every: 1, lights: 1, far: 60, lite: true, aniso: 1, clouds: 2, leaves: false, cones: false },
+};
+export const Q = { level: 'high', ...LEVELS.high };
 export const noAO = [];      // かげの計算 (GTAO) から はずすもの: 光の すじ・火花・空など
 
 export const sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -28,13 +38,13 @@ export const skyUniforms = {
   cloudCol: { value: new THREE.Color(0xffffff) }, time: { value: 0 },
 };
 const skyMat = new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyUniforms,
+  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyUniforms, defines: { OCT: 5 },
   vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `uniform vec3 top, bottom, ground, sunDir, sunCol, moonDir, cloudCol; uniform float night, time; varying vec3 vP;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
       return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-    float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+    float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < OCT; i++){ v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
     void main(){
       vec3 d = normalize(vP);
       float h = clamp(d.y * 1.6 + 0.1, 0.0, 1.0);
@@ -57,7 +67,7 @@ const skyMat = new THREE.ShaderMaterial({
     }`,
 });
 export const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 48, 24), skyMat);
-sky.renderOrder = -1;
+sky.renderOrder = 1000;       // ほかの ものの あとに 描く (かくれている ところの 雲を 計算しなくて すむ)
 noAO.push(sky);
 
 // 色の 仕上げ: コントラスト・彩度・暗いところと 明るいところの 色味・画面の すみを 少し暗く
@@ -95,7 +105,7 @@ const SanitizeShader = {
 
 export function init(canvas) {
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, powerPreference: 'high-performance' });
   } catch {
     return false;
   }
@@ -153,37 +163,90 @@ function initEnv() {
 }
 /** 空の色が かわったら 呼ぶ (数秒に 1 回で じゅうぶん) */
 export function updateEnv() {
+  if (Q.lite) return;   // 軽い 材質では つかわない (半球光で おぎなう)
   const old = envRT;
   envRT = pmrem.fromScene(envScene, 0.02, 0.1, 400);
   scene.environment = envRT.texture;
   old?.dispose();
 }
 
-export function setQuality(level) {
-  const touch = matchMedia('(pointer: coarse)').matches;
-  if (level === 'auto') level = touch ? 'mid' : 'high';
-  Q.level = level;
-  Q.post = level !== 'low';
-  Q.ao = level === 'high';
-  Q.dpr = level === 'high' ? 1.75 : level === 'mid' ? 1.5 : 1;
-  Q.shadow = level === 'low' ? 1024 : level === 'mid' ? 2048 : 4096;
-  Q.leaves = level !== 'low';
+let liteRoots = () => [scene];
+export function setLiteRoots(fn) { liteRoots = fn; }     // 材質を 切りかえる 相手 (まだ 場に 出ていない 素材も ふくめる)
+let onQuality = null;
+export function setOnQuality(fn) { onQuality = fn; }
+
+function applyQuality(level, scale) {
+  Object.assign(Q, LEVELS[level], { level });
+  if (scale) Q.scale = scale;
   gtao.enabled = Q.ao;
+  sun.castShadow = Q.shadow > 0;
   sun.shadow.radius = level === 'low' ? 1 : 3;
-  if (sun.shadow.mapSize.x !== Q.shadow) {
+  const sc = sun.shadow.camera;
+  sc.left = sc.bottom = -Q.range; sc.right = sc.top = Q.range;
+  sc.updateProjectionMatrix();
+  if (Q.shadow && sun.shadow.mapSize.x !== Q.shadow) {
     sun.shadow.mapSize.set(Q.shadow, Q.shadow);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
   }
+  renderer.shadowMap.autoUpdate = Q.every === 1;
+  renderer.shadowMap.needsUpdate = true;
+  rim.visible = !Q.lite;
+  if (Q.lite) { scene.environment = null; envRT?.dispose(); envRT = null; }
+  if (skyMat.defines.OCT !== Q.clouds) { skyMat.defines.OCT = Q.clouds; skyMat.needsUpdate = true; }
+  setLite(liteRoots(), Q.lite, Q.aniso);
+  document.body.classList.toggle('lite', Q.lite);
   resize();
+  onQuality?.();
+}
+
+// ---------- 自動の 画質調整 ----------
+// 上から 順に ためし、おそければ 1 つ 下へ。きまった 段は おぼえておき、つぎに ひらいたときは そこから はじめる
+const STEPS = [['high', 1], ['mid', 1], ['low', 1], ['low', 0.8], ['min', 0.7], ['min', 0.5]];
+const AUTO_KEY = 'lantern-town-auto';
+let auto = false, step = 0, wait = 0, slow = 0, span = 0;
+const times = [];
+
+/** level: auto / high / mid / low / min。retry=true なら おぼえている 段を 忘れて はかりなおす */
+export function setQuality(level, retry = false) {
+  auto = level === 'auto' || !LEVELS[level];
+  if (!auto) { applyQuality(level); return; }
+  let saved = null;
+  try { if (retry) localStorage.removeItem(AUTO_KEY); else saved = localStorage.getItem(AUTO_KEY); } catch { /* つかえなければ 毎回 はかる */ }
+  const guess = guessLevel(renderer.getContext());
+  step = saved !== null && STEPS[+saved] ? +saved : STEPS.findIndex(([l]) => l === guess);
+  applyQuality(...STEPS[step]);
+  settle();
+}
+/** 場所の 切りかえや シェーダーの 準備で 一瞬 とまる あいだは はからない */
+export function settle(sec = 1.5) { wait = sec; slow = 0; span = 0; times.length = 0; }
+
+/** 毎フレーム: ほんとうの 経過時間 (秒) を 入れる */
+export function autoQuality(real) {
+  if (!auto || step >= STEPS.length - 1) return;
+  if (real > 2) { settle(); return; }         // タブを かくしていたなど
+  if (wait > 0) { wait -= real; return; }
+  times.push(real); span += real;
+  if (span < 1.5 || times.length < 5) return;
+  const fps = 1 / times.sort((a, b) => a - b)[times.length >> 1];   // まんなかの 値 (一瞬の ひっかかりに つられない)
+  span = 0; times.length = 0;
+  // 30 コマに 制限された 画面で 下がりつづけない ように、軽い 段では 基準を ゆるめる
+  slow = fps < (STEPS[step][0] === 'low' || STEPS[step][0] === 'min' ? 28 : 40) ? slow + 1 : 0;
+  if (fps < 15) slow = 2;
+  if (slow < 2) return;
+  step = Math.min(STEPS.length - 1, step + (fps < 15 ? 2 : 1));
+  try { localStorage.setItem(AUTO_KEY, String(step)); } catch { /* おぼえられなくても あそべる */ }
+  applyQuality(...STEPS[step]);
+  settle();
 }
 
 export function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.dpr));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.dpr) * Q.scale);
   renderer.setSize(w, h, false);
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(w, h);
+  // 後処理を つかわない 画質では 中間画像の メモリーを 手ばなす
+  composer.setPixelRatio(Q.post ? renderer.getPixelRatio() : 1);
+  composer.setSize(Q.post ? w : 4, Q.post ? h : 4);
   camera.aspect = w / h;
   camera.fov = w < h ? 62 : 50;
   camera.updateProjectionMatrix();
@@ -192,7 +255,17 @@ export function resize() {
 export function passes() { return { gtao, bloom, grade, composer, smaa }; }   // テスト用
 export function setBloom(strength, threshold = 0.85) { if (bloom) { bloom.strength = strength; bloom.threshold = threshold; } }
 
+const frustum = new THREE.Frustum(), viewM = new THREE.Matrix4(), ball = new THREE.Sphere();
+/** 前の コマの 画面に うつる 場所か (よゆう r メートル) */
+export function inView(p, r) {
+  ball.center.copy(p); ball.radius = r;
+  return frustum.intersectsSphere(ball) && camera.position.distanceTo(p) - r < Q.far;
+}
+let frameNo = 0;
 export function render() {
+  camera.updateMatrixWorld();
+  frustum.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  if (Q.every > 1 && ++frameNo % Q.every === 0) renderer.shadowMap.needsUpdate = true;
   if (Q.post) { gradeU.seed.value = (gradeU.seed.value + 0.37) % 10; composer.render(); }
   else renderer.render(scene, camera);
 }

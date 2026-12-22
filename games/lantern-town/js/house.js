@@ -50,9 +50,7 @@ export function buildHouse() {
   // 窓から さしこむ 日の光
   addBeam(houseRoot, new THREE.Vector3(0, 2.5, -4.5), new THREE.Vector3(0, -1, 1.25), { len: 5.2 });
   addBeam(houseRoot, new THREE.Vector3(-6.0, 2.5, -2.75), new THREE.Vector3(1.3, -1, 0.1), { len: 5.4 });
-  const light = new THREE.PointLight(0xffd9a0, 6, 16, 1.6); ROOM_LIGHTS.push(light); light.userData.base = light.intensity;
-  light.position.set(0, 3.6, 0.5);
-  houseRoot.add(light);
+  ROOM_LIGHTS.house = { x: HX, y: 3.6, z: 0.5, color: 0xffd9a0, power: 6, dist: 16, decay: 1.6 };
   rebuildFurniture();
 }
 

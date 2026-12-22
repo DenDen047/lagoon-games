@@ -1,13 +1,16 @@
 // 画面の 文字や ボタン: HUD・お知らせ・頭の上の ふきだし・お店・メニュー・ミニマップ・やることリスト。
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { camera, icon, cam } from './engine.js';
+import { camera, icon, cam, Q } from './engine.js';
 import { G, SV, maxHp, save } from './state.js';
 import { HERO_CLASSES, CATALOG, ITEM, WEAPON_LV, HP_LV, STEW, BONE_PRICE, QUESTS } from './data.js';
 import { MAP, LABELS } from './world.js';
 import { sfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
+// 同じ 文字を 毎フレーム 書きこむと そのたびに 画面の 計算が 走るので、かわったときだけ 書く
+const setText = (id, v) => { const e = $(id); v = String(v); if (e._t !== v) { e._t = v; e.textContent = v; } };
+const setHtml = (id, v) => { const e = $(id); if (e._h !== v) { e._h = v; e.innerHTML = v; } };
 const v3 = new THREE.Vector3();
 const tags = new Map();
 const statics = [];
@@ -121,7 +124,7 @@ export const UI = {
       const q = SV.opts.quality;
       p.innerHTML = `<h2>メニュー</h2>
         <div class="row"><button class="btn big" data-a="close">つづける</button></div>
-        <h3>がしつ</h3><div class="row seg">${[['auto', 'じどう'], ['high', 'きれい'], ['mid', 'ふつう'], ['low', 'かるい']].map(([k, n]) => `<button class="btn ${q === k ? 'on' : ''}" data-q="${k}">${n}</button>`).join('')}</div>
+        <h3>がしつ</h3><div class="row seg">${[['auto', 'じどう'], ['high', 'きれい'], ['mid', 'ふつう'], ['low', 'かるい'], ['min', 'とても かるい']].map(([k, n]) => `<button class="btn ${q === k ? 'on' : ''}" data-q="${k}">${n}</button>`).join('')}</div>${q === 'auto' ? `<p class="note">いまは 「${{ high: 'きれい', mid: 'ふつう', low: 'かるい', min: 'とても かるい' }[Q.level]}」。うごきが おそいと じどうで かるく なるよ</p>` : ''}
         <h3>おと</h3><div class="row seg"><button class="btn ${SV.opts.sound ? 'on' : ''}" data-s="1">あり</button><button class="btn ${!SV.opts.sound ? 'on' : ''}" data-s="0">なし</button></div>
         <h3>あそびかた</h3>${HELP}
         <div class="row"><button class="btn" data-a="title">セーブして タイトルへ</button></div>`;
@@ -150,18 +153,18 @@ export const UI = {
   update(dt) {
     if (G.mode !== 'play') return;
     const p = G.player;
-    $('coins').textContent = SV.coins;
-    $('bones').textContent = SV.bones;
-    $('stew').textContent = SV.stew;
+    setText('coins', SV.coins);
+    setText('bones', SV.bones);
+    setText('stew', SV.stew);
     const hh = Math.floor(SV.time), mm = Math.floor((SV.time - hh) * 6) * 10;
-    $('clock').textContent = `${SV.day}にちめ  ${hh}:${String(mm).padStart(2, '0')}`;
+    setText('clock', `${SV.day}にちめ  ${hh}:${String(mm).padStart(2, '0')}`);
     $('clockIcon').className = G.night > 0.5 ? 'moon' : 'sun';
     const mh = maxHp();
     $('hpBar').style.width = (SV.hp / mh * 100) + '%';
-    $('hpText').textContent = `${Math.ceil(SV.hp)} / ${mh}`;
+    setText('hpText', `${Math.ceil(SV.hp)} / ${mh}`);
     $('hpWrap').classList.toggle('low', SV.hp < mh * 0.3);
     const sk = p.C.skill;
-    $('skillName').textContent = sk.name;
+    setText('skillName', sk.name);
     $('skillCd').style.height = (p.skillCd / sk.cd * 100) + '%';
     $('skillBox').classList.toggle('ready', p.skillCd <= 0);
     $('tSkill').style.setProperty('--cd', (p.skillCd / sk.cd * 100) + '%');
@@ -173,8 +176,8 @@ export const UI = {
     // E の ヒント
     const f = G.focus;
     const pr = $('prompt');
-    if (f && !G.menu) { pr.classList.remove('hidden'); pr.innerHTML = `<kbd>E</kbd>${f.text}`; $('tInteract').textContent = f.text; $('tInteract').classList.remove('dim'); }
-    else { pr.classList.add('hidden'); $('tInteract').textContent = 'E'; $('tInteract').classList.add('dim'); }
+    if (f && !G.menu) { pr.classList.remove('hidden'); setHtml('prompt', `<kbd>E</kbd>${f.text}`); setText('tInteract', f.text); $('tInteract').classList.remove('dim'); }
+    else { pr.classList.add('hidden'); setText('tInteract', 'E'); $('tInteract').classList.add('dim'); }
 
     // 頭の上の 文字
     const W = innerWidth, Hh = innerHeight;
@@ -189,7 +192,9 @@ export const UI = {
     for (const t of tags.values()) place(t.el, t.pos, 40);
 
     questTick(dt);
-    drawMap();
+    // 軽い 画質では 地図を 1 秒に 10 回だけ 描きなおす
+    mapT -= dt;
+    if (!Q.lite || mapT <= 0) { mapT = 0.1; drawMap(); }
   },
 };
 
@@ -264,14 +269,14 @@ function questTick(dt) {
     }
   }
   const list = QUESTS.filter((q) => !SV.quests.includes(q.id)).slice(0, 3);
-  $('quests').innerHTML = list.length ? list.map((q) => {
+  setHtml('quests', list.length ? list.map((q) => {
     const [cur, goal] = q.goal(SV);
     return `<li><span>${q.text}</span><b>${goal > 1 ? `${Math.min(Math.floor(cur), goal)}/${goal}` : ''}</b></li>`;
-  }).join('') : '<li>ぜんぶ クリア! すきに くらそう</li>';
+  }).join('') : '<li>ぜんぶ クリア! すきに くらそう</li>');
 }
 
 // ---------- ミニマップ (北が上) ----------
-let mapCtx = null;
+let mapCtx = null, mapT = 0;
 function drawMap() {
   const cv = $('map');
   if (!mapCtx) mapCtx = cv.getContext('2d');

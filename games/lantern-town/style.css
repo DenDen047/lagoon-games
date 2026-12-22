@@ -83,6 +83,9 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; margin: 0 3px; 
 #skillBox .sk kbd { position: relative; }
 #skillBox.ready .sk { animation: glow 1.2s infinite; }
 @keyframes glow { 50% { box-shadow: 0 0 18px #ffd977; } }
+/* 軽い 画質: ずっと 描きなおしが つづく 飾りを とめる */
+body.lite #skillBox.ready .sk, body.lite #clickHint { animation: none; }
+body.lite #skillBox.ready .sk { box-shadow: 0 0 10px #ffd977; }
 
 /* ---------- 3D に ついていく 文字 ---------- */
 body:not(.playing) #labels { display: none; }

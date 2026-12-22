@@ -17,6 +17,7 @@ export class Player extends Actor {
     const C = HERO_CLASSES[hero];
     super(hero, { show: C.show });
     this.C = C;
+    this.canHide = false;
     this.hero = hero;
     this.state = 'move';
     this.stateT = 0;

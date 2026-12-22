@@ -100,16 +100,18 @@ export function popText(pos, text, cls = '') {
 export function initFx() { scene.add(sparks, leaves, wisps); noAO.push(sparks, leaves, wisps); }
 
 export function updateFx(dt, { night, area, focus, time }) {
+  let alive = false;
   for (let i = 0; i < N; i++) {
     if (pLife[i] <= 0) { if (pPos[i * 3 + 1] > -50) pPos[i * 3 + 1] = -100; continue; }
+    alive = true;
     pLife[i] -= dt;
     pVel[i * 3 + 1] -= pGrav[i] * dt;
     pPos[i * 3] += pVel[i * 3] * dt; pPos[i * 3 + 1] += pVel[i * 3 + 1] * dt; pPos[i * 3 + 2] += pVel[i * 3 + 2] * dt;
     if (pPos[i * 3 + 1] < 0.05) { pPos[i * 3 + 1] = 0.05; pVel[i * 3 + 1] *= -0.3; pVel[i * 3] *= 0.6; pVel[i * 3 + 2] *= 0.6; }
     if (pLife[i] <= 0) pPos[i * 3 + 1] = -100;
   }
-  pGeo.attributes.position.needsUpdate = true;
-  pGeo.attributes.color.needsUpdate = true;
+  sparks.visible = alive;
+  if (alive) { pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true; }
 
   leaves.visible = Q.leaves && area === 'town';
   if (leaves.visible) {
@@ -130,7 +132,8 @@ export function updateFx(dt, { night, area, focus, time }) {
   }
 
   wispMat.opacity = area === 'town' ? night * 0.9 : 0;
-  if (wispMat.opacity > 0.01) {
+  wisps.visible = wispMat.opacity > 0.01;
+  if (wisps.visible) {
     for (let i = 0; i < W; i++) {
       wPos[i * 3] = wBase[i * 3] + Math.sin(time * 0.7 + i) * 1.2;
       wPos[i * 3 + 1] = wBase[i * 3 + 1] + Math.sin(time * 1.3 + i * 2) * 0.4;

@@ -1,8 +1,8 @@
 // キャラクター (プレイヤー・町の人・ガイコツ) の共通部分: 体・動き・持ち物・ぶつかり。
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { scene } from './engine.js';
-import { resolve } from './world.js';
+import { scene, Q, inView } from './engine.js';
+import { resolve, blobShadow } from './world.js';
 
 const ONCE = new Set(['Death_A', 'Death_B', 'Death_C_Skeletons', 'Sit_Chair_Down', 'Lie_Down', 'Skeletons_Awaken_Floor', 'Spawn_Ground_Skeletons']);
 
@@ -23,12 +23,14 @@ export class Actor {
     this.current = null;
     this.currentName = '';
     this.flashT = 0;
-    this.mats = [];
+    this.meshes = [];          // 材質は 画質で 入れかわるので、メッシュの ほうを おぼえておく
+    this.canHide = true;       // 画面の 外では 描かない
+    this.idleOffscreen = false;   // 画面の 外では 動きの 計算も やすむ (町の人)
     // 手や頭に つける もの (剣・盾・ぼうし) は show に あるものだけ見せる
     this.model.traverse((o) => {
       if (o.isMesh) {
         o.material = o.material.clone();
-        this.mats.push(o.material);
+        this.meshes.push(o);
       }
     });
     for (const slot of ['handslotr', 'handslotl', 'head', 'chest']) {
@@ -36,6 +38,8 @@ export class Actor {
       if (!s) continue;
       for (const c of s.children) if (!c.isBone) c.visible = !show || show.includes(c.name);
     }
+    this.blob = blobShadow(scale);
+    this.root.add(this.blob);
     scene.add(this.root);
   }
 
@@ -46,7 +50,7 @@ export class Actor {
     if (rot) p.rotation.set(...rot);
     if (pos) p.position.set(...pos);
     p.scale.setScalar(scale);
-    p.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); this.mats.push(o.material); } });
+    p.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); this.meshes.push(o); } });
     s.add(p);
     return p;
   }
@@ -87,7 +91,7 @@ export class Actor {
 
   flash(color = 0xffffff, t = 0.12) {
     this.flashT = t;
-    for (const m of this.mats) m.emissive?.set(color);
+    for (const o of this.meshes) o.material.emissive?.set(color);
   }
 
   faceTo(x, z, dt, rate = 12) {
@@ -105,17 +109,19 @@ export class Actor {
   }
 
   update(dt) {
-    this.mixer.update(dt);
+    this.model.visible = !this.canHide || inView(this.pos, 4 * this.scale);
+    this.blob.visible = !Q.shadow;
+    if (this.model.visible || !this.idleOffscreen) this.mixer.update(dt);
     this.root.rotation.y = this.yaw;
     if (this.flashT > 0) {
       this.flashT -= dt;
-      if (this.flashT <= 0) for (const m of this.mats) m.emissive?.set(0x000000);
+      if (this.flashT <= 0) for (const o of this.meshes) o.material.emissive?.set(0x000000);
     }
   }
 
   dispose() {
     scene.remove(this.root);
     this.mixer.stopAllAction();
-    for (const m of this.mats) m.dispose();
+    for (const o of this.meshes) o.material.dispose();
   }
 }

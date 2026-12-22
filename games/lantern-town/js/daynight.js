@@ -1,6 +1,6 @@
 // 1 日の ながれ: 時間・空と雲・太陽と月・まわりの光・色の仕上げ・街灯・窓の明かり・BGM。
 import * as THREE from 'three';
-import { scene, sky, skyUniforms, sun, rim, hemi, sunDir, setBloom, camera, renderer, gradeU, updateEnv } from './engine.js';
+import { scene, sky, skyUniforms, sun, rim, hemi, sunDir, setBloom, camera, renderer, gradeU, updateEnv, Q } from './engine.js';
 import { G, SV, save } from './state.js';
 import { LAMPS, setBulbs, setBeams, ROOM_LIGHTS } from './world.js';
 import { setMusic, sfx } from './audio.js';
@@ -31,8 +31,19 @@ const dayDir = new THREE.Vector3();
 const POOL = [];
 let stars = null;
 const heroLight = new THREE.PointLight(0xffd6a0, 0, 8, 1.6);
+// 明かりの 数が かわると すべての シェーダーを 作りなおす ことに なり 一瞬 とまる。だから 家や お店に 入っても 数は かえない
+const roomLight = new THREE.PointLight(0xffffff, 0, 16, 1.6);
+/** 画質が かわったら 呼ぶ: つかう 点光源の 数を かえる */
+export function setLampCount() {
+  POOL.forEach((l, i) => {
+    l.visible = i < Q.lights;
+    if (!l.visible) { l.userData.lamp = null; l.intensity = 0; }
+  });
+  assignT = 0;
+  lastArea = '';     // 環境の 光を 作りなおす
+}
 export function initDayNight() {
-  scene.add(heroLight);
+  scene.add(heroLight, roomLight);
   for (let i = 0; i < 12; i++) {
     const l = new THREE.PointLight(0xffb35c, 0, 15, 1.5);
     scene.add(l);
@@ -137,10 +148,21 @@ export function updateDayNight(dt, running) {
   } else {
     scene.background = null;
     scene.fog.color.copy(fogCol);
-    scene.fog.near = 55 - G.night * 25; scene.fog.far = 190 - G.night * 60;
+    // 遠くを 描かない 画質では、きえる 手前で きりに とけこませる
+    scene.fog.far = Math.min(190 - G.night * 60, Q.far * 0.95);
+    scene.fog.near = Math.min(55 - G.night * 25, scene.fog.far * 0.4);
     sky.visible = true;
   }
-  for (const l of ROOM_LIGHTS) l.intensity = l.userData.base * (1 + G.night * 1.6);
+  // 軽い 材質は 空からの 光 (環境マップ) を つかわないので、半球光で おぎなう
+  // よるは つかう 明かりが 少ないぶんも 明るくして、敵が 見えるように する
+  if (Q.lite) hemi.intensity += indoor ? 0.25 : num('env') * 1.6 * (1 - G.night) + G.night * (Q.lights < 3 ? 6 : 4);
+  const room = ROOM_LIGHTS[G.area];
+  if (room) {
+    roomLight.position.set(room.x, room.y, room.z);
+    roomLight.color.set(room.color);
+    roomLight.distance = room.dist; roomLight.decay = room.decay;
+  }
+  roomLight.intensity = room ? room.power * (1 + G.night * 1.6) : 0;
   setBulbs(indoor ? 0 : G.night);
   setBeams(indoor ? (1 - G.night) * 0.13 : 0, cur.sun);
   setBloom(indoor ? 0.35 : 0.22 + G.night * 0.5, indoor ? 0.85 : 0.92 - G.night * 0.22);
@@ -163,11 +185,11 @@ export function updateDayNight(dt, running) {
   if (assignT <= 0) {
     assignT = 0.25;
     const p = G.player ? G.player.pos : camera.position;
-    const want = LAMPS.filter((l) => l.area === G.area).map((l) => [l, (l.x - p.x) ** 2 + (l.z - p.z) ** 2]).sort((x, y) => x[1] - y[1]).slice(0, POOL.length).map((e) => e[0]);
+    const want = LAMPS.filter((l) => l.area === G.area).map((l) => [l, (l.x - p.x) ** 2 + (l.z - p.z) ** 2]).sort((x, y) => x[1] - y[1]).slice(0, Q.lights).map((e) => e[0]);
     for (const pl of POOL) if (pl.userData.lamp && !want.includes(pl.userData.lamp)) pl.userData.leaving = true;
     for (const l of want) {
       if (POOL.some((pl) => pl.userData.lamp === l)) continue;
-      const free = POOL.find((pl) => !pl.userData.lamp || (pl.userData.leaving && pl.intensity < 0.05));
+      const free = POOL.find((pl) => pl.visible && (!pl.userData.lamp || (pl.userData.leaving && pl.intensity < 0.05)));
       if (!free) break;
       free.userData.lamp = l; free.userData.leaving = false;
       free.intensity = 0;

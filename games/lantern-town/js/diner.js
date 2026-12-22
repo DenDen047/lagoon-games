@@ -54,7 +54,7 @@ export function buildDiner() {
   for (const z of [-4, 0, 4]) { prop(z === 0 ? 'wall_window_open' : 'wall', -8, z, { ry: Math.PI / 2 }); prop(z === 0 ? 'wall_window_open' : 'wall', 8, z, { ry: -Math.PI / 2 }); }
   addBeam(dinerRoot, new THREE.Vector3(-7.7, 2.5, 0), new THREE.Vector3(1.25, -1, 0.15), { len: 5.6 });
   addBeam(dinerRoot, new THREE.Vector3(7.7, 2.5, 0), new THREE.Vector3(-1.25, -1, 0.15), { len: 5.6 });
-  const light = new THREE.PointLight(0xfff0d0, 7, 20, 1.5); ROOM_LIGHTS.push(light); light.userData.base = light.intensity; light.position.set(0, 3.8, 0); dinerRoot.add(light);
+  ROOM_LIGHTS.diner = { x: DX, y: 3.8, z: 0, color: 0xfff0d0, power: 7, dist: 20, decay: 1.5 };
 
   // ---- うしろの れつ (z=-4.9) ----
   const back = -4.9;

@@ -46,6 +46,9 @@ export async function loadAll(onProgress) {
   }));
 }
 
+/** 複製の もとに なる 素材 (画質を かえるとき 材質を 切りかえる) */
+export function templates() { return [...new Set(props.values()), ...bodies.values()]; }
+
 export function has(name) { return props.has(name); }
 
 /** 小物を 1 つ複製する。形と色は元と共有するので軽い。 */
