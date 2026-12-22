@@ -1,0 +1,230 @@
+'use strict';
+/* 車の動き・交通・パトカー */
+const CARS = {
+  kei: { name: '軽自動車', l: 40, w: 20, max: 300, acc: 270, m: 0.8, hp: 90, val: 120, cols: ['#e6e2d6', '#9fc3c9', '#d99a9f', '#c5cf9a'] },
+  sedan: { name: 'セダン', l: 48, w: 22, max: 360, acc: 310, m: 1, hp: 120, val: 220, cols: ['#8d949c', '#2e3f58', '#7c2830', '#d7d3c8', '#28332c'] },
+  taxi: { name: 'タクシー', l: 48, w: 22, max: 365, acc: 320, m: 1, hp: 120, val: 200, cols: ['#1d6b52'] },
+  sports: { name: 'スポーツカー', l: 48, w: 22, max: 510, acc: 500, m: 0.95, hp: 110, val: 700, cols: ['#d02f2f', '#e8e4da', '#5a2f8a', '#e07b1f'] },
+  van: { name: 'バン', l: 54, w: 25, max: 310, acc: 250, m: 1.6, hp: 170, val: 260, cols: ['#d9d6cc', '#5b7486', '#746a58'] },
+  truck: { name: 'トラック', l: 80, w: 28, max: 275, acc: 200, m: 3, hp: 280, val: 420, cols: ['#3c6f8f', '#a14836', '#7d7f55'] },
+  police: { name: 'パトカー', l: 48, w: 22, max: 430, acc: 420, m: 1.15, hp: 150, val: 100, cols: ['#e9e9e6'] },
+  swat: { name: '機動隊車両', l: 64, w: 27, max: 375, acc: 310, m: 2.4, hp: 320, val: 150, cols: ['#2f3d52'] },
+};
+function spawnCar(type, x, y, a, o = {}) {
+  const T = CARS[type]; const c = Object.assign({ type, T, x, y, a, vx: 0, vy: 0, hp: T.hp, col: pick(T.cols), ai: 'none', driver: false, blood: 0, tire: 0, seed: irand(1, 9999), stuck: 0, rev: 0, thr: 0, str: 0, hb: false }, o);
+  G.cars.push(c); return c;
+}
+const toLocal = (c, x, y) => { const dx = x - c.x, dy = y - c.y, s = Math.sin(c.a), k = Math.cos(c.a); return { x: dx * k + dy * s, y: -dx * s + dy * k }; };
+const toWorld = (c, x, y) => { const s = Math.sin(c.a), k = Math.cos(c.a); return { x: c.x + x * k - y * s, y: c.y + x * s + y * k }; };
+const carSpeed = (c) => hyp(c.vx, c.vy);
+const circlesOf = (c) => { const r = c.T.w / 2, o = c.T.l / 2 - r; return [toWorld(c, o, 0), toWorld(c, 0, 0), toWorld(c, -o, 0)]; };
+
+function hurtCar(c, d, by) {
+  if (c.dead) return; c.hp -= d; if (by) c.by = by;
+  if (c.driver && c.ai === 'traffic') c.panic = 6;
+  if (by === G.player && c.cops) addHeat(d * 0.01);
+  if (c.hp <= 0 && !c.fuse) c.fuse = by && d > 40 ? 0.15 : 2.6;
+}
+function wreck(c) {
+  c.dead = true; c.ai = 'none'; c.siren = false; const by = c.by || null; G.stats.cars++;
+  const had = c === G.player.car, vip = c.vip, drv = c.driver && !had;
+  c.driver = false; c.vip = null; explode(c.x, c.y, by);
+  if (had) { const p = G.player; p.car = null; p.armor = 0; hurtPed(p, 999, { type: 'boom', ang: rand(0, TAU), by }); }
+  if (drv) { const p = makePed(c.cops ? 'cop' : 'civ', c.x, c.y); killPed(p, rand(0, TAU), 200, { type: 'boom', by }); }
+  if (vip) vip.dead = true;
+  if (by === G.player) crime(c.x, c.y, 0.8);
+}
+function shootDriver(c, ang) {
+  if (c.vip) { hurtCar(c, 14, G.player); return; }
+  c.driver = false; c.ai = 'none'; c.corpse = true; c.blood = Math.max(c.blood, 0.4); c.glassBlood = true; c.cops = 0; c.siren = false;
+  spray(c.x, c.y, ang, 20, 0.5, 230); Snd.play('splat', c.x, c.y); G.stats.kills++; crime(c.x, c.y, 0.8);
+}
+function ejectDriver(c, thrown) {
+  if (!c.driver) return null;
+  const s = toWorld(c, 0, -c.T.w / 2 - 12), k = c.vip || makePed(c.cops ? 'cop' : 'civ', 0, 0);
+  k.x = s.x; k.y = s.y; k.st = 'flee'; k.stT = 9; k.fx = c.x; k.fy = c.y; if (c.vip) k.keep = true;
+  if (thrown) { const a = Math.atan2(s.y - c.y, s.x - c.x); k.vx = Math.cos(a) * 150; k.vy = Math.sin(a) * 150; }
+  G.peds.push(k); c.driver = false; c.vip = null; c.ai = 'none'; return k;
+}
+
+/* ---------- 物理 ---------- */
+function physCar(c, dt) {
+  const k = Math.cos(c.a), s = Math.sin(c.a); let vf = c.vx * k + c.vy * s, vl = -c.vx * s + c.vy * k;
+  const T = c.T;
+  if (!c.dead) {
+    if (c.thr > 0) vf += T.acc * c.thr * dt * (vf < 0 ? 2.2 : 1 - clamp(vf / T.max, 0, 1) ** 2); else if (c.thr < 0) vf += T.acc * c.thr * dt * (vf > 0 ? 2.3 : vf < -T.max * 0.35 ? 0 : 0.8);
+  }
+  vf *= Math.exp(-(c.dead ? 3 : c.hb ? 1.5 : c.thr ? 0.12 : 0.8) * dt);
+  const slide = Math.abs(vl); vl *= Math.exp(-(c.hb ? 1.5 : 5.2) * dt);
+  c.a += c.str * 2.7 * clamp(vf / 130, -1, 1) * (c.hb ? 1.35 : 1 - clamp(vf / 1400, 0, 0.3)) * dt + (c.spin || 0) * dt; c.spin = (c.spin || 0) * Math.exp(-4 * dt);
+  const k2 = Math.cos(c.a), s2 = Math.sin(c.a); c.vx = k * vf - s * vl; c.vy = s * vf + k * vl;
+  const ox = c.x, oy = c.y; c.x += c.vx * dt; c.y += c.vy * dt;
+  // タイヤの跡
+  if ((slide > 70 || c.tire > 0) && hyp(c.vx, c.vy) > 20 && distTo(c, G.cam) < 800) for (const q of [-1, 1]) {
+    const lx = -T.l * 0.32, ly = q * T.w * 0.36, x1 = c.x + lx * k2 - ly * s2, y1 = c.y + lx * s2 + ly * k2, x0 = x1 - (c.x - ox) * 1.3, y0 = y1 - (c.y - oy) * 1.3;
+    if (c.tire > 0 && G.gore) bloodStreak(x0, y0, x1, y1, 4, clamp(c.tire, 0, 0.7)); else if (slide > 70) skid(x0, y0, x1, y1);
+  }
+  c.tire = Math.max(0, c.tire - dt * 0.55);
+  // 壁
+  for (let i = 0; i < 3; i++) {
+    const q = circlesOf(c)[i], h = pushOut(q.x, q.y, T.w / 2); if (!h) continue;
+    c.x += h.x - q.x; c.y += h.y - q.y; const vn = c.vx * h.nx + c.vy * h.ny;
+    if (vn < 0) { c.vx -= h.nx * vn * 1.25; c.vy -= h.ny * vn * 1.25; const l = (q.x - c.x) * h.ny - (q.y - c.y) * h.nx; c.spin += clamp(-vn * l * 0.0006, -2, 2); if (vn < -70) crashFx(c, h.x - h.nx * 8, h.y - h.ny * 8, -vn); }
+  }
+  if (isWater(c.x, c.y) && !c.sunk) { c.sunk = 0.01; Snd.play('splash', c.x, c.y); }
+  if (c.sunk) { c.sunk += dt; c.vx *= 0.95; c.vy *= 0.95; if (c.sunk > 0.8 && G.player.car === c) { exitCar(); const n = nearestNode(c.x, c.y), f = freeSpot(lerp(c.x, n.x, 0.6), lerp(c.y, n.y, 0.6)); G.player.x = f.x; G.player.y = f.y; hurtPed(G.player, 20, { type: 'fire' }); G.player.blood = 0; UI.toast('岸に泳ぎ着いた。血もすっかり落ちた'); } if (c.sunk > 1.6) { c.gone = true; if (c.vip) c.vip.dead = true; } }
+}
+function crashFx(c, x, y, v) {
+  Snd.play('crash', x, y); sparks(x, y, 6); hurtCar(c, (v - 60) * 0.085, null);
+  if (c === G.player.car) { G.shake = Math.max(G.shake, v * 0.025); if (v > 330) hurtPed(G.player, (v - 330) * 0.08, { type: 'fire' }); }
+}
+function collideCars() {
+  const L = G.cars;
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const a = L[i], b = L[j]; if (Math.abs(a.x - b.x) > 90 || Math.abs(a.y - b.y) > 90) continue;
+    let best = null; const A = circlesOf(a), B = circlesOf(b), rs = (a.T.w + b.T.w) / 2;
+    for (const p of A) for (const q of B) { const dx = q.x - p.x, dy = q.y - p.y, d = hyp(dx, dy); if (d < rs && (!best || rs - d > best.o)) best = { o: rs - d, nx: d ? dx / d : 1, ny: d ? dy / d : 0, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; }
+    if (!best) continue;
+    const { nx, ny, o, x, y } = best, M = a.T.m + b.T.m, wa = b.T.m / M, wb = a.T.m / M;
+    a.x -= nx * o * wa; a.y -= ny * o * wa; b.x += nx * o * wb; b.y += ny * o * wb;
+    const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny; if (vn <= 0) continue;
+    const I = vn * 1.25; a.vx -= nx * I * wa; a.vy -= ny * I * wa; b.vx += nx * I * wb; b.vy += ny * I * wb;
+    const tq = (c, s) => { c.spin = (c.spin || 0) + clamp(((x - c.x) * ny - (y - c.y) * nx) * vn * 0.0008 * s, -2.5, 2.5); }; tq(a, -1); tq(b, 1);
+    if (vn > 70) {
+      const me = G.player.car; crashFx(a, x, y, vn * wa * 1.5); crashFx(b, x, y, vn * wb * 1.5);
+      if (me === a || me === b) { const t = me === a ? b : a; t.by = G.player; if (t.cops && vn > 130) addHeat(0.5); if (t.ai === 'traffic') { t.panic = 5; if (vn > 220) crime(x, y, 0.35); } }
+    }
+  }
+}
+function runOver(c) {
+  const sp = carSpeed(c); if (sp < 40) return;
+  for (const p of G.peds) {
+    if (p.gone || (p === G.player && p.car) || Math.abs(p.x - c.x) > 50 || Math.abs(p.y - c.y) > 50) continue;
+    const l = toLocal(c, p.x, p.y); if (Math.abs(l.x) > c.T.l / 2 + 5 || Math.abs(l.y) > c.T.w / 2 + 4) continue;
+    if (p.dead) { if (!p.sq || G.t > p.sq) { p.sq = G.t + 0.6; spray(p.x, p.y, Math.atan2(c.vy, c.vx), 14, 1.2, 150); Snd.play('splat', p.x, p.y); c.tire = 1.6; if (G.gore) for (let i = 0; i < 2; i++) gib(p.x, p.y, 'meat', Math.atan2(c.vy, c.vx), 110, p.look); } continue; }
+    if (sp < 85 || (p.hitT || 0) > G.t) continue;
+    if (p === G.player && p.safe > 0) continue;
+    p.hitT = G.t + 0.4; const by = c === G.player.car ? G.player : null, a = Math.atan2(c.vy, c.vx);
+    hurtPed(p, sp * 0.42 * Math.min(1.5, c.T.m), { type: 'car', ang: a + rand(-0.3, 0.3), by });
+    if (!p.dead) { p.vx = c.vx * 1.2; p.vy = c.vy * 1.2; } else if (!p.gone) { p.x += c.vx * 0.09; p.y += c.vy * 0.09; }
+    c.blood = Math.min(1, c.blood + 0.3); c.tire = 1.4; if (c === G.player.car) G.shake = Math.max(G.shake, 5);
+  }
+}
+
+/* ---------- 運転 AI ---------- */
+function driveTo(c, tx, ty, sp, dt) {
+  const vf = c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a), d = angDiff(c.a, Math.atan2(ty - c.y, tx - c.x));
+  if (c.rev > 0) { c.rev -= dt; c.thr = -1; c.str = d > 0 ? 1 : -1; c.str *= -1; c.hb = false; return; }
+  c.str = clamp(d * 2.4, -1, 1); const want = sp * (Math.abs(d) > 0.45 ? Math.max(0.35, 1 - Math.abs(d) * 0.55) : 1);
+  c.thr = clamp((want - vf) / 45, -1, 1); if (sp <= 0 && vf < 8) c.thr = 0; c.hb = false;
+  if (sp > 30 && Math.abs(vf) < 16) { c.stuck += dt; if (c.stuck > 1.5) { c.stuck = 0; c.rev = 0.9; } } else c.stuck = Math.max(0, c.stuck - dt);
+}
+function laneStart(c) {        // from → to の車線の終点と曲がり角の点を並べる
+  const A = World.nodes[c.from], B = World.nodes[c.to], d = hyp(B.x - A.x, B.y - A.y), ux = (B.x - A.x) / d, uy = (B.y - A.y) / d;
+  c.u = { x: ux, y: uy }; c.end = { x: B.x + uy * 27 - ux * 88, y: B.y - ux * 27 - uy * 88 }; c.wp = null;
+}
+function pickNext(c) {
+  const B = World.nodes[c.to]; let o = B.links.filter((l) => l !== c.from); if (!o.length) o = B.links;
+  if (c.ai === 'flee') return o.slice().sort((a, b) => distTo(World.nodes[b], G.player) - distTo(World.nodes[a], G.player))[0];
+  return pick(o);
+}
+function blocked(c, look) {
+  const hw = c.T.w / 2 + 4;
+  const chk = (x, y, m) => { const l = toLocal(c, x, y); return l.x > 0 && l.x < c.T.l / 2 + look + m && Math.abs(l.y) < hw + m * 0.5; };
+  for (const o of G.cars) if (o !== c && Math.abs(o.x - c.x) < 170 && Math.abs(o.y - c.y) < 170 && chk(o.x, o.y, o.T.l * 0.42)) return true;
+  for (const p of G.peds) if (!p.dead && !(p === G.player && p.car) && Math.abs(p.x - c.x) < 130 && Math.abs(p.y - c.y) < 130 && chk(p.x, p.y, 5)) return true;
+  return false;
+}
+function trafficAI(c, dt) {
+  const fast = c.panic > 0 || c.ai === 'flee'; if (c.panic > 0) c.panic -= dt;
+  let sp = c.ai === 'flee' ? 330 : fast ? 260 : 135, t;
+  if (!c.wp) {
+    const rem = (c.end.x - c.x) * c.u.x + (c.end.y - c.y) * c.u.y;
+    if (rem < 8) {
+      const B = World.nodes[c.to], n = pickNext(c), N = World.nodes[n], d = hyp(N.x - B.x, N.y - B.y), ux = (N.x - B.x) / d, uy = (N.y - B.y) / d;
+      const p0 = c.end, p2 = { x: B.x + uy * 27 + ux * 80, y: B.y - ux * 27 + uy * 80 }, st = Math.abs(ux * c.u.x + uy * c.u.y) > 0.9;
+      const m = st ? { x: (p0.x + p2.x) / 2, y: (p0.y + p2.y) / 2 } : Math.abs(c.u.x) > 0.5 ? { x: p2.x, y: p0.y } : { x: p0.x, y: p2.y };
+      c.wp = [0.35, 0.65, 1].map((q) => ({ x: (1 - q) ** 2 * p0.x + 2 * q * (1 - q) * m.x + q * q * p2.x, y: (1 - q) ** 2 * p0.y + 2 * q * (1 - q) * m.y + q * q * p2.y })); c.turn = !st;
+      c.from = c.to; c.to = n;
+    } else {
+      const lx = c.end.x - c.u.x * (rem - Math.min(rem, 62)), ly = c.end.y - c.u.y * (rem - Math.min(rem, 62)); t = { x: lx, y: ly };
+      if (!fast) { const B = World.nodes[c.to], g = lightOf(B); if (B.lights && rem < 75 && rem > 4 && g !== (Math.abs(c.u.x) > 0.5 ? 'h' : 'v')) sp = rem < 34 ? 0 : 60; } else if (rem < 170) sp = Math.min(sp, 210);
+    }
+  }
+  if (c.wp) { t = c.wp[0]; if (c.turn) sp = Math.min(sp, fast ? 170 : 85); if (hyp(t.x - c.x, t.y - c.y) < (fast ? 44 : 26)) { c.wp.shift(); if (!c.wp.length) laneStart(c); } }
+  if (!fast && blocked(c, 26 + carSpeed(c) * 0.3)) { sp = 0; c.wait = (c.wait || 0) + dt; if (c.wait > 5) { c.wait = -3; if (chance(0.4)) Snd.play('horn', c.x, c.y); } if (c.wait < 0) sp = 45; } else c.wait = Math.min(0, (c.wait || 0) + dt);
+  driveTo(c, t.x, t.y, sp, dt);
+}
+function copAI(c, dt) {
+  const p = G.player, t = p.car || p, d = distTo(c, t); c.siren = true;
+  if (G.heat === 0) { c.ai = 'traffic'; c.siren = false; const n = nearestNode(c.x, c.y); c.from = n.id; c.to = pick(n.links); laneStart(c); return; }
+  const see = d < 460 && los(c.x, c.y, t.x, t.y); if (see) G.unseen = 0;
+  const ts = p.car ? carSpeed(p.car) : 0;
+  if (d < 185 && ts < 55 && see) {
+    driveTo(c, t.x, t.y, 0, dt);
+    if (carSpeed(c) < 45) { const n = c.cops; for (let i = 0; i < n; i++) { const q = toWorld(c, 4 - i * 10, (i % 2 ? 1 : -1) * (c.T.w / 2 + 12)), f = freeSpot(q.x, q.y, 8); spawnPed(c.type === 'swat' ? 'swat' : 'cop', f.x, f.y, G.heat >= 3 && chance(0.4) ? { weapon: 'shotgun' } : {}); } c.cops = 0; c.driver = false; c.ai = 'none'; c.lampOnly = true; }
+    return;
+  }
+  if (see || d < 240) driveTo(c, t.x + (p.car ? p.car.vx * 0.35 : 0), t.y + (p.car ? p.car.vy * 0.35 : 0), c.T.max, dt);
+  else {
+    c.pt = (c.pt || 0) - dt; if (c.pt <= 0 || !c.nx) { c.pt = 0.7; const a = nearestNode(c.x, c.y), b = nearestNode(t.x, t.y); c.nx = distTo(c, a) > 110 ? a : nextNode(a, b); }
+    if (distTo(c, c.nx) < 90) c.pt = 0; driveTo(c, c.nx.x, c.nx.y, distTo(c, c.nx) < 240 ? 230 : 390, dt);
+  }
+}
+function exitCar() {
+  const p = G.player, c = p.car; if (!c) return; p.car = null; c.driver = false; c.thr = 0; c.str = 0; c.ai = 'none';
+  for (const s of [-1, 1]) { const q = toWorld(c, 0, s * (c.T.w / 2 + 11)); if (!pushOut(q.x, q.y, 7) && !isWater(q.x, q.y)) { p.x = q.x; p.y = q.y; return; } }
+  const f = freeSpot(c.x, c.y, 8); p.x = f.x; p.y = f.y;
+}
+function enterCar(c) {
+  const p = G.player;
+  if (c.driver) { ejectDriver(c, true); Snd.play('scream', c.x, c.y); crime(c.x, c.y, c.cops ? 1.2 : 0.6); if (c.cops > 1) { const q = toWorld(c, 0, c.T.w / 2 + 12); spawnPed('cop', q.x, q.y); } }
+  if (c.corpse) { c.corpse = false; const q = toWorld(c, 0, -c.T.w / 2 - 12), k = makePed('civ', q.x, q.y); k.dead = true; k.deadT = 0; k.lie = rand(0, TAU); k.pose = [0.5, -0.4, 0.2, -0.3]; G.peds.push(k); }
+  c.cops = 0; c.siren = false; c.lampOnly = false; c.ai = 'player'; c.driver = true; p.car = c; c.panic = 0; Snd.play('thud'); UI.toast(c.T.name);
+}
+function updateCars(dt) {
+  for (const c of G.cars) {
+    if (!c.dead) {
+      if (c.ai === 'traffic' || c.ai === 'flee') { if (c.cops && G.heat > 0 && c.ai === 'traffic') c.ai = 'cop'; else trafficAI(c, dt); }
+      if (c.ai === 'cop') copAI(c, dt);
+      if (c.ai === 'none') { c.thr = 0; c.str = 0; c.hb = false; }
+      if (c.hp < c.T.hp * 0.4 && chance(dt * (c.fuse ? 26 : 8))) { const q = toWorld(c, c.T.l * 0.34, 0); G.parts.push({ t: c.fuse ? 'fire' : 'puff', x: q.x, y: q.y, z: 0, vx: rand(-10, 10), vy: rand(-30, -10), r: rand(5, 11), life: 0.8, max: 0.8, c: '#43464a' }); }
+      if (c.fuse) { c.fuse -= dt; if (c.fuse <= 0) wreck(c); }
+    } else { c.deadT = (c.deadT || 0) + dt; if (c.deadT < 9 && chance(dt * 9)) G.parts.push({ t: 'fire', x: c.x + rand(-12, 12), y: c.y + rand(-9, 9), z: 0, vx: 0, vy: rand(-30, -10), r: rand(6, 13), life: 0.7, max: 0.7 }); }
+    physCar(c, dt); runOver(c);
+  }
+  collideCars();
+  G.cars = G.cars.filter((c) => !c.gone && (c.keep || c === G.player.car || distTo(c, G.cam) < (c.deadT > 40 ? 700 : 1500)));
+}
+
+/* ---------- 街に人と車を出し入れする ---------- */
+function spawnRing(min, max) { const a = rand(0, TAU), d = rand(min, max); return { x: G.cam.x + Math.cos(a) * d, y: G.cam.y + Math.sin(a) * d }; }
+function spawnTraffic(min = 750, police = false) {
+  const q = spawnRing(min, 1300); let best = null, m = 420;
+  for (const n of World.nodes) for (const l of n.links) { const B = World.nodes[l], t = rand(0.25, 0.7), d = hyp(B.x - n.x, B.y - n.y), ux = (B.x - n.x) / d, uy = (B.y - n.y) / d, x = lerp(n.x, B.x, t) + uy * 27, y = lerp(n.y, B.y, t) - ux * 27, e = hyp(x - q.x, y - q.y); if (e < m && hyp(x - G.cam.x, y - G.cam.y) > min) { m = e; best = { x, y, a: Math.atan2(uy, ux), from: n.id, to: l }; } }
+  if (!best || G.cars.some((c) => hyp(c.x - best.x, c.y - best.y) < 85)) return null;
+  const type = police || pick(['kei', 'kei', 'sedan', 'sedan', 'sedan', 'taxi', 'van', 'truck', 'sports', chance(0.45) ? 'police' : 'kei']);
+  const c = spawnCar(type, best.x, best.y, best.a, { ai: 'traffic', driver: true, from: best.from, to: best.to });
+  if (type === 'police') c.cops = 2; if (type === 'swat') c.cops = 4;
+  c.vx = Math.cos(c.a) * 100; c.vy = Math.sin(c.a) * 100; laneStart(c); return c;
+}
+function spawnCiv(min = 620) {
+  const q = spawnRing(min, 1150), i = irand(0, World.walk.length - 1); let bi = null, m = 520;
+  for (let k = 0; k < World.walk.length; k++) { const n = World.walk[(i + k) % World.walk.length], d = hyp(n.x - q.x, n.y - q.y); if (d < m) { m = d; bi = (i + k) % World.walk.length; } }
+  if (bi === null) return; const n = World.walk[bi], o = pick(n.links), t = Math.random(), x = lerp(n.x, World.walk[o].x, t), y = lerp(n.y, World.walk[o].y, t);
+  if (hyp(x - G.cam.x, y - G.cam.y) < min) return;
+  spawnPed(chance(0.045) ? 'cop' : 'civ', x, y, { wn: o, wp: bi, off: rand(-8, 8) });
+}
+function populate(dt, first) {
+  const near = (o) => distTo(o, G.cam) < 1350;
+  const civ = G.peds.filter((p) => !p.dead && p.kind === 'civ').length, tr = G.cars.filter((c) => c.ai === 'traffic').length;
+  if (first) { for (let i = 0; i < 90 && G.peds.length < 48; i++) spawnCiv(120); for (let i = 0; i < 80 && G.cars.length < 20; i++) spawnTraffic(260); }
+  else { if (civ < 46) spawnCiv(); if (tr < 22 && chance(0.5)) spawnTraffic(); }
+  // 停まっている車
+  for (const s of World.parking) { const v = near(s); if (v && !s.on && (first || distTo(s, G.cam) > 720)) { s.on = true; if (!G.cars.some((c) => distTo(c, s) < 40)) spawnCar(['kei', 'sedan', 'van', 'sports', 'kei', 'sedan', 'sedan'][s.k % 7], s.x, s.y, s.a + (s.k % 2 ? Math.PI : 0)); } else if (!v && distTo(s, G.cam) > 1600) s.on = false; }
+  // 手配に応じた追っ手
+  if (G.heat > 0 && G.mode === 'play') {
+    const want = [0, 1, 2, 4, 6, 8][G.heat], have = G.cars.filter((c) => c.ai === 'cop').length, foot = G.peds.filter((p) => !p.dead && (p.kind === 'cop' || p.kind === 'swat')).length;
+    G.copT = (G.copT || 0) - dt; if (G.copT <= 0 && have < want && foot < want * 2 + 1) { G.copT = [9, 6, 4.5, 3, 2.2, 1.6][G.heat]; const c = spawnTraffic(720, G.heat >= 4 && chance(0.45) ? 'swat' : 'police'); if (c) c.ai = 'cop'; else G.copT = 0.3; }
+  }
+}

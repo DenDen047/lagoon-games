@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>AMASABI ― 雨と返り血の街</title>
+<meta name="description" content="雨のやまない港町で、元運び屋シグレが弟の仇を追う見下ろし型のクライムアクション。車を奪い、銃と鉈で戦い、警察を振り切る。返り血を浴びると警官に気づかれるので、雨か銭湯で洗い流す。暴力と流血の描写あり、15歳以上向け。スマホ対応。">
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topL">
+    <div id="heat" aria-label="手配度"><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="arrestBox" class="hidden">捕まりそうだ。離れろ<div class="bar"><i id="arrestBar"></i></div></div>
+    <div id="obj"><b id="objA"></b><span id="objB"></span></div>
+  </div>
+  <div id="topR">
+    <div id="money">¥0</div>
+    <div id="weapon"><b id="wName"></b><span id="wAmmo"></span></div>
+  </div>
+  <div id="botL">
+    <canvas id="mini" width="340" height="260"></canvas>
+    <div class="stat"><span>体力</span><div class="bar"><i id="hpBar"></i></div></div>
+    <div class="stat" id="arRow"><span>防弾</span><div class="bar ar"><i id="arBar"></i></div></div>
+    <div class="stat"><span>返り血</span><div class="bar bl"><i id="blBar"></i></div></div>
+  </div>
+  <div id="speed" class="hidden"><b id="spd">0</b><span>km/h</span></div>
+  <div id="prompt" class="hidden"></div>
+  <button id="btnMenu" aria-label="メニュー">II</button>
+  <div id="pad" class="hidden">
+    <div class="stick" id="stL"><i></i></div><div class="stick" id="stR"><i></i></div>
+    <div class="pbtns"><button data-k="KeyF">乗る</button><button data-k="KeyE">使う</button><button data-k="KeyQ">武器</button><button data-hold="brake">滑る</button></div>
+  </div>
+</div>
+<div id="toasts"></div>
+<div id="banner"><b></b><span></span></div>
+<div id="talk" class="hidden"><b id="tkName"></b><p id="tkText"></p><small>クリックか Space で進む</small></div>
+<div id="modal" class="hidden"><div class="card"><h2 id="mdT"></h2><div id="mdB"></div></div></div>
+<div id="down" class="hidden"><b></b><span></span></div>
+
+<div id="title">
+  <div class="tcol">
+    <p class="warn">暴力と流血の描写があります。15歳以上向け</p>
+    <h1><span>雨錆</span>AMASABI</h1>
+    <p class="lead">弟を殺した街に、元運び屋のシグレが帰ってきた。車を奪い、撃ち、鉈を振るい、返り血は雨と銭湯で落とす。</p>
+    <div class="tb"><button class="btn main" id="btnCont">続きから</button><button class="btn main" id="btnNew">始める</button></div>
+    <label class="chk"><input type="checkbox" id="goreT" checked> 流血と切断を表示する</label>
+    <p class="keys"><kbd>WASD</kbd> 移動と運転　<kbd>マウス</kbd> 狙う・撃つ　<kbd>F</kbd> 車に乗る　<kbd>E</kbd> 話す・店　<kbd>Q</kbd> 武器　<kbd>Space</kbd> サイドブレーキ</p>
+  </div>
+</div>
+
+<script src="core.js"></script>
+<script src="world.js"></script>
+<script src="audio.js"></script>
+<script src="gore.js"></script>
+<script src="people.js"></script>
+<script src="cars.js"></script>
+<script src="missions.js"></script>
+<script src="render.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
